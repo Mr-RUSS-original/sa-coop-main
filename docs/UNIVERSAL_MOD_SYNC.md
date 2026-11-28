@@ -127,7 +127,7 @@ Use the existing SA:COOP transport and channel semantics where possible:
 
 The current protocol relays game messages (IDs at or above 64). UMS event ID 189 is a bounded exception: the server parses its envelope and checks the sender's declared capability, channel, payload limit, authority and recipient compatibility before forwarding. It does not interpret mod-specific payload semantics.
 
-The current `G_MOD_EVENT` envelope carries a fully qualified capability key (`mod-id:capability-id`), a sender-local 16-bit sequence and a length-prefixed payload. The capability declaration supplies schema version, authority, transport and maximum payload size; the server checks those fields against both sender and recipient inventories. Entity references, generation counters, event ticks and typed schema codecs are still future envelope/SDK extensions.
+The current `G_MOD_EVENT` envelope carries a fully qualified capability key (`mod-id:capability-id`), a sender-local 16-bit sequence and a length-prefixed payload. The receiver rejects duplicate and stale sequence numbers per sender/capability (with wrap-safe ordering). The capability declaration supplies schema version, authority, transport and maximum payload size; the server checks those fields against both sender and recipient inventories. Entity handles are currently carried by mod-defined payload schemas; a common event envelope field is a future extension.
 
 ### 4. Authority and entity lifecycle
 
@@ -138,6 +138,37 @@ Every synchronized entity/event declares an authority policy:
 - **Server-validated:** membership, sender identity, quotas and routing policy.
 
 Entity references must include a network ID plus a generation/lifetime discriminator so stale events cannot affect a newly reused ID. Ownership transfer must be explicit. Late joiners receive a snapshot followed by ordered events.
+
+The first reusable SDK primitive is in `shared/lib/mod-sync/ModSyncEntities.h`:
+
+- `EntityHandle` identifies an entity by authenticated owner peer ID, 16-bit entity ID and 32-bit generation.
+- `EntityRegistry::Create` allocates a local handle and increments the generation whenever an ID is reused.
+- `AcceptRemote` and `Retire` require the sender ID to equal the handle owner and reject stale generations.
+- `IsLive` lets an adapter reject delayed events targeting retired/reused entities.
+- `BuildSnapshot` and `ApplySnapshot` encode/decode a bounded v1 owner snapshot (up to 682 entities / 4096 bytes). Snapshot application validates the complete payload before replacing that owner's live set and rejects generation rollback.
+- `RemoveOwner` clears an owner's state when that peer leaves and its numeric peer ID may later be reused.
+
+Example:
+
+```cpp
+#include "shared/lib/mod-sync/ModSyncEntities.h"
+
+coop::modsync::sdk::EntityRegistry entities;
+coop::modsync::sdk::EntityHandle handle;
+
+// On local entity creation:
+if (!entities.Create(coop::Net().MyId(), 42, handle)) return;
+
+// Include handle.ownerId, handle.entityId and handle.generation in the mod event payload.
+// On receive, bind ownership to the authenticated sender, not to an owner ID trusted from payload:
+coop::modsync::sdk::EntityHandle remote{senderId, entityId, generation};
+if (!entities.AcceptRemote(senderId, remote) || !entities.IsLive(remote)) return;
+
+// For late join/resync, send BuildSnapshot() bytes through a negotiated reliable capability;
+// receiver calls ApplySnapshot(authenticatedSenderId, bytes.data(), bytes.size()).
+```
+
+This is a reusable client-side SDK primitive, not yet an automatic session snapshot service: mods must register a reliable capability, request/send snapshots on their lifecycle hooks, and call `RemoveOwner` from their peer-leave hook. The generic UMS relay does not yet inspect entity handles inside mod-specific payloads, and `Owner` authority remains an adapter-level validation contract.
 
 ### 5. Feature domains
 
