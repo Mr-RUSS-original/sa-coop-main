@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <mutex>
+#include <map>
+
+#include "common/lib/buffer/Buffer.h"
+#include "common/api/protocol/Protocol.h"
 
 namespace coop::modsync {
 namespace {
@@ -10,6 +14,11 @@ namespace {
 std::vector<ModDescriptor>& Registry() {
     static std::vector<ModDescriptor> mods;
     return mods;
+}
+
+std::map<uint8_t, std::vector<ModDescriptor>>& PeerRegistry() {
+    static std::map<uint8_t, std::vector<ModDescriptor>> peers;
+    return peers;
 }
 
 std::mutex& RegistryMutex() {
@@ -79,6 +88,93 @@ bool IsModCompatible(const ModDescriptor& local, const ModDescriptor& remote) {
         if (it == remote.capabilities.end() || !IsCapabilityCompatible(cap, *it)) return false;
     }
     return true;
+}
+
+
+bool BuildLocalInventory(std::vector<uint8_t>& out) {
+    std::lock_guard<std::mutex> lock(RegistryMutex());
+    Writer w;
+    const auto& mods = Registry();
+    if (mods.size() > kMaxMods) return false;
+    w.U8((uint8_t)mods.size());
+    for (const ModDescriptor& mod : mods) {
+        w.Str(mod.id, 96);
+        w.Str(mod.name, 80);
+        w.Str(mod.version, 32);
+        w.U16(mod.apiVersion);
+        w.Str(mod.contentHash, 128);
+        w.Bool(mod.sessionRequired);
+        w.U8((uint8_t)mod.capabilities.size());
+        for (const Capability& cap : mod.capabilities) {
+            w.Str(cap.id, 96);
+            w.U16(cap.schemaVersion);
+            w.U8((uint8_t)cap.authority);
+            w.U8((uint8_t)cap.transport);
+            w.U16(cap.maxPayloadBytes);
+            w.Bool(cap.required);
+        }
+        if (w.Size() > proto::kMaxModSyncInventoryBytes) return false;
+    }
+    out = w.Buffer();
+    return out.size() <= proto::kMaxModSyncInventoryBytes;
+}
+
+bool AcceptPeerInventory(uint8_t peerId, const uint8_t* data, size_t size) {
+    if ((!data && size) || size > proto::kMaxModSyncInventoryBytes) return false;
+    Reader r(data, size);
+    uint8_t modCount = r.U8();
+    if (!r.Ok() || modCount > kMaxMods) return false;
+    std::vector<ModDescriptor> mods;
+    mods.reserve(modCount);
+    for (uint8_t i = 0; i < modCount && r.Ok(); ++i) {
+        ModDescriptor mod;
+        mod.id = r.Str(96);
+        mod.name = r.Str(80);
+        mod.version = r.Str(32);
+        mod.apiVersion = r.U16();
+        mod.contentHash = r.Str(128);
+        mod.sessionRequired = r.Bool();
+        uint8_t capCount = r.U8();
+        if (capCount > kMaxCapabilitiesPerMod) return false;
+        mod.capabilities.reserve(capCount);
+        for (uint8_t j = 0; j < capCount && r.Ok(); ++j) {
+            Capability cap;
+            cap.id = r.Str(96);
+            cap.schemaVersion = r.U16();
+            uint8_t authority = r.U8();
+            uint8_t transport = r.U8();
+            cap.maxPayloadBytes = r.U16();
+            cap.required = r.Bool();
+            if (authority > (uint8_t)Authority::ServerValidated ||
+                transport > (uint8_t)Transport::State) return false;
+            cap.authority = (Authority)authority;
+            cap.transport = (Transport)transport;
+            mod.capabilities.push_back(std::move(cap));
+        }
+        if (!r.Ok() || !ValidDescriptor(mod)) return false;
+        for (const ModDescriptor& old : mods)
+            if (old.id == mod.id) return false;
+        mods.push_back(std::move(mod));
+    }
+    if (!r.Ok() || r.Remaining() != 0) return false;
+    std::lock_guard<std::mutex> lock(RegistryMutex());
+    PeerRegistry()[peerId] = std::move(mods);
+    return true;
+}
+
+void RemovePeerInventory(uint8_t peerId) {
+    std::lock_guard<std::mutex> lock(RegistryMutex());
+    PeerRegistry().erase(peerId);
+}
+
+void ResetSession() {
+    std::lock_guard<std::mutex> lock(RegistryMutex());
+    PeerRegistry().clear();
+}
+
+size_t PeerInventoryCount() {
+    std::lock_guard<std::mutex> lock(RegistryMutex());
+    return PeerRegistry().size();
 }
 
 void ResetForTests() {
