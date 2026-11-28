@@ -52,6 +52,7 @@ struct Player {
     bool umsSupported = false;
     bool umsAttempted = false;
     bool umsEnabled = false;
+    bool umsInventoryUnavailable = false;
     uint16_t umsFormatVersion = 0;
     std::vector<uint8_t> umsInventory;
 };
