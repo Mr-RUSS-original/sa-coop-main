@@ -46,6 +46,8 @@ void Session::Disconnect(const std::string& reason) {
     if (m_state == State::Online || m_state == State::Connecting) m_state = State::Offline;
     m_peers.clear();
     modsync::ResetSession();
+    m_umsInventory.clear();
+    m_umsSupported = false;
     m_world.clear();
     m_worldExpected = m_worldRecv = 0;
     if (wasOnline && onOffline) onOffline(reason);
@@ -161,6 +163,7 @@ void Session::HandleService(uint8_t id, Reader& r) {
             m_partnerTeleport = w.partnerTeleport;
             m_sharedLife = w.sharedLife;
             m_partnerCheats = w.partnerCheats;
+            modsync::SetLocalInventoryAvailable(m_umsSupported && w.supportsModSync);
             m_peers.clear();
             for (auto& p : w.players) {
                 m_peers[p.id] = PeerInfo{p.id, p.name, p.isHost, 0};
