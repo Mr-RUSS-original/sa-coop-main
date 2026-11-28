@@ -27,6 +27,11 @@ std::map<uint8_t, PeerInventory>& PeerRegistry() {
     return peers;
 }
 
+bool& LocalInventoryAvailable() {
+    static bool available = true;
+    return available;
+}
+
 std::mutex& RegistryMutex() {
     static std::mutex mutex;
     return mutex;
@@ -187,9 +192,15 @@ void RemovePeerInventory(uint8_t peerId) {
     PeerRegistry().erase(peerId);
 }
 
+void SetLocalInventoryAvailable(bool available) {
+    std::lock_guard<std::mutex> lock(RegistryMutex());
+    LocalInventoryAvailable() = available;
+}
+
 void ResetSession() {
     std::lock_guard<std::mutex> lock(RegistryMutex());
     PeerRegistry().clear();
+    LocalInventoryAvailable() = true;
 }
 
 size_t PeerInventoryCount() {
@@ -237,9 +248,10 @@ NegotiationReport GetNegotiationReport(size_t expectedPeerCount) {
 
     for (const ModDescriptor& localMod : localMods) {
         for (const Capability& localCap : localMod.capabilities) {
-            bool enabled = true;
+            bool enabled = LocalInventoryAvailable();
             for (const auto& [peerId, peer] : peers) {
                 (void)peerId;
+                if (!enabled) break;
                 if (peer.status == PeerStatus::Unsupported) {
                     enabled = false;
                     break;
