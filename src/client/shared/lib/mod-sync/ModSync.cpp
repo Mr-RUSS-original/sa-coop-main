@@ -55,7 +55,8 @@ bool ValidDescriptor(const ModDescriptor& mod) {
 }  // namespace
 
 RegisterResult Register(const ModDescriptor& descriptor) {
-    if (!ValidDescriptor(descriptor)) return RegisterResult::InvalidDescriptor;
+    if (descriptor.apiVersion != kApiVersion || !ValidDescriptor(descriptor))
+        return RegisterResult::InvalidDescriptor;
 
     std::lock_guard<std::mutex> lock(RegistryMutex());
     auto& mods = Registry();
