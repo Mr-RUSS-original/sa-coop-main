@@ -136,7 +136,7 @@ void Session::Update() {
                 const auto sequenceKey = std::make_pair(from, capability);
                 auto lastSequence = m_lastModEventSequence.find(sequenceKey);
                 const bool freshSequence = lastSequence == m_lastModEventSequence.end() ||
-                    static_cast<int16_t>(sequence - lastSequence->second) > 0;
+                    (sequence != lastSequence->second && static_cast<uint16_t>(sequence - lastSequence->second) < 0x8000);
                 if (r.Ok() && r.Remaining() == 0 && !payload.empty() && freshSequence &&
                     modsync::IsCapabilityEnabled(capability, m_peers.size()) &&
                     handler != m_modEventHandlers.end()) {
@@ -146,11 +146,10 @@ void Session::Update() {
                         (pkt.channel == CH_RELIABLE ? policy.transport == modsync::Transport::Reliable
                                                     : pkt.channel == CH_STATE && policy.transport == modsync::Transport::State) &&
                         (policy.authority != modsync::Authority::Host || from == m_hostId) &&
-                        policy.authority != modsync::Authority::ServerValidated)
-                        {
-                            m_lastModEventSequence[sequenceKey] = sequence;
-                            handler->second(from, payload);
-                        }
+                        policy.authority != modsync::Authority::ServerValidated) {
+                        m_lastModEventSequence[sequenceKey] = sequence;
+                        handler->second(from, payload);
+                    }
                 }
             } else if (m_handlers[id]) m_handlers[id](from, r);
         } else {
