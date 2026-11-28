@@ -137,6 +137,7 @@ void Session::Update() {
         }
         m_net.Stop();
         m_peers.clear();
+        modsync::ResetSession();
         if (wasOnline && onOffline) onOffline(m_failReason);
     }
 }
