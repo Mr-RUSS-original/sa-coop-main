@@ -163,7 +163,7 @@ void Session::HandleService(uint8_t id, Reader& r) {
                     modsync::SetPeerStatus(p.id, modsync::PeerStatus::Unsupported);
             }
             m_state = State::Online;
-            {
+            if (w.supportsModSync) {
                 std::vector<uint8_t> inventory;
                 if (modsync::BuildLocalInventory(inventory) &&
                     inventory.size() <= kMaxModSyncInventoryBytes) {
@@ -177,6 +177,8 @@ void Session::HandleService(uint8_t id, Reader& r) {
                     LOGW("UMS local inventory exceeds the %u-byte limit; UMS disabled for this session",
                          (unsigned)kMaxModSyncInventoryBytes);
                 }
+            } else {
+                LOGI("UMS: server does not support inventory exchange; peers treated as legacy");
             }
             LOGI("Вошли на сервер \"%s\" как игрок %d, хост: %d", m_serverName.c_str(), m_myId, m_hostId);
             chat.AddSystem(IsHost() ? TR("Сервер запущен. Вы хост.", "The server is up. You are the host.")
