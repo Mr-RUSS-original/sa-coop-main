@@ -4,7 +4,7 @@
 // Every ENet packet starts with a one-byte message id.
 //  * ids < 64  — service messages, handled by the server itself;
 //  * ids >= 64 — game messages: the client sends [id][payload], the server relays them to the other
-//    players as [id][u8 senderId][payload]. The server never parses game payloads.
+//    players as [id][u8 senderId][payload]. The server relays game payloads opaquely, except the bounded UMS event envelope.
 #include <cstdint>
 #include <string>
 #include <vector>
