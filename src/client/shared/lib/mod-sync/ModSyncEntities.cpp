@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <set>
 
 #include "common/lib/buffer/Buffer.h"
 
@@ -62,6 +61,10 @@ void EntityRegistry::RemoveOwner(uint8_t ownerId) {
         if (it->first.ownerId == ownerId) it = m_live.erase(it);
         else ++it;
     }
+    for (auto it = m_lastGeneration.begin(); it != m_lastGeneration.end();) {
+        if (it->first.ownerId == ownerId) it = m_lastGeneration.erase(it);
+        else ++it;
+    }
 }
 
 void EntityRegistry::Clear() {
@@ -109,7 +112,10 @@ bool EntityRegistry::ApplySnapshot(uint8_t senderId, const uint8_t* data, size_t
     }
     if (!r.Ok() || r.Remaining() != 0) return false;
 
-    RemoveOwner(senderId);
+    for (auto it = m_live.begin(); it != m_live.end();) {
+        if (it->first.ownerId == senderId) it = m_live.erase(it);
+        else ++it;
+    }
     for (const auto& entry : replacement) m_live.emplace(entry.first, entry.second);
     for (const auto& entry : generations) {
         uint32_t& last = m_lastGeneration[entry.first];
