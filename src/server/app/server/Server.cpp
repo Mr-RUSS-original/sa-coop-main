@@ -219,6 +219,9 @@ void Server::OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* data, size
         return;
     }
     switch (id) {
+        case C_MOD_SYNC:
+            HandleModSync(*p, r, channel);
+            break;
         case C_CHAT: {
             std::string text = r.Str(kMaxChatLen * 4);
             if (r.Ok()) HandleChat(*p, text);
@@ -278,6 +281,50 @@ void Server::OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* data, size
             LOGW("Неизвестное сообщение %u от %s", id, p->name.c_str());
             break;
     }
+}
+
+
+void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
+    // Inventory is metadata only. Keep it small, accept it once per connection, and never
+    // interpret mod-provided strings or execute anything received from a peer.
+    if (channel != CH_RELIABLE || p.umsEnabled) return;
+    uint16_t formatVersion = r.U16();
+    uint16_t byteCount = r.U16();
+    if (!r.Ok() || formatVersion != kModSyncFormatVersion ||
+        byteCount > kMaxModSyncInventoryBytes || byteCount != r.Remaining()) {
+        LOGW("UMS inventory rejected from %s (invalid header or size)", p.name.c_str());
+        return;
+    }
+
+    std::vector<uint8_t> inventory(byteCount);
+    if (byteCount) r.Raw(inventory.data(), byteCount);
+    if (!r.Ok() || r.Remaining() != 0) return;
+
+    p.umsEnabled = true;
+    p.umsFormatVersion = formatVersion;
+    p.umsInventory = std::move(inventory);
+
+    auto sendInventory = [](Player& to, const Player& from) {
+        if (!to.peer || !to.umsEnabled || !from.umsEnabled) return;
+        Writer w(S_MOD_SYNC);
+        w.U8(from.id);
+        w.U16(from.umsFormatVersion);
+        w.U16((uint16_t)from.umsInventory.size());
+        if (!from.umsInventory.empty())
+            w.Raw(from.umsInventory.data(), from.umsInventory.size());
+        net::Send(to.peer, CH_RELIABLE, w);
+    };
+
+    // The newcomer receives the inventories already registered by UMS-aware peers.
+    for (auto& other : m_players)
+        if (&other != &p && other.joined && other.umsEnabled) sendInventory(p, other);
+
+    // Existing UMS-aware peers learn this player's inventory. Legacy peers never receive
+    // the new service message and continue their session unchanged.
+    for (auto& other : m_players)
+        if (&other != &p && other.joined && other.umsEnabled) sendInventory(other, p);
+
+    LOGI("UMS inventory accepted from %s (%u bytes)", p.name.c_str(), (unsigned)p.umsInventory.size());
 }
 
 void Server::HandleHello(Player& p, Reader& r) {
