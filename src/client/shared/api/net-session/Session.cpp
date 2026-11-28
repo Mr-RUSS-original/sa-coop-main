@@ -64,7 +64,7 @@ std::string Session::PeerName(uint8_t id) const {
     return p ? p->name : Format(TR("игрок %d", "player %d"), id);
 }
 
-void Session::SendChat(const std::string& text) {
+bool Session::SendModEvent(const std::string& capabilityKey, const std::vector<uint8_t>& payload, uint8_t channel) {\n    if (!Online() || (channel != CH_RELIABLE && channel != CH_STATE) || capabilityKey.size() < 3 ||\n        capabilityKey.size() > 96 || payload.empty() || payload.size() > modsync::kMaxPayloadBytes ||\n        !modsync::IsCapabilityEnabled(capabilityKey, m_peers.size())) return false;\n    Writer w(G_MOD_EVENT);\n    w.Str(capabilityKey, 96);\n    w.U16(++m_modEventSequence);\n    w.Bytes(payload.data(), payload.size());\n    Send(channel, w);\n    return true;\n}\n\nvoid Session::SetModEventHandler(const std::string& capabilityKey, ModEventHandler handler) {\n    if (capabilityKey.size() < 3 || capabilityKey.size() > 96) return;\n    if (handler) m_modEventHandlers[capabilityKey] = std::move(handler);\n    else m_modEventHandlers.erase(capabilityKey);\n}\n\nvoid Session::SendChat(const std::string& text) {
     Writer w(C_CHAT);
     w.Str(text, kMaxChatLen * 4);
     Send(CH_RELIABLE, w);
