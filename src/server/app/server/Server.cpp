@@ -847,7 +847,7 @@ void Server::Relay(Player& from, uint8_t channel, const uint8_t* data, size_t si
     // UMS events use a dedicated bounded envelope. They are forwarded only between
     // clients that completed inventory exchange; legacy peers never receive this traffic.
     if (data[0] == G_MOD_EVENT) {
-        constexpr size_t kMaxEventWireBytes = 1 + 1 + 96 + 2 + 2 + modsync::kMaxPayloadBytes;
+        constexpr size_t kMaxEventWireBytes = 1 + 1 + 96 + 2 + 5 + 4096;
         if (!from.umsEnabled || (channel != CH_RELIABLE && channel != CH_STATE) ||
             size < 1 + 1 + 2 + 2 || size > kMaxEventWireBytes) return;
         Reader event(data + 1, size - 1);
