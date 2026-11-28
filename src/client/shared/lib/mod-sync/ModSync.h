@@ -43,6 +43,17 @@ struct ModDescriptor {
     std::vector<Capability> capabilities;
 };
 
+enum class NegotiationState : uint8_t { Pending, Ready, RequiredMismatch };
+
+struct NegotiationReport {
+    NegotiationState state = NegotiationState::Pending;
+    std::vector<std::string> enabledCapabilities;
+    std::vector<std::string> disabledCapabilities;
+};
+
+// expectedPeerCount is the number of remote peers in the active SA:COOP session.
+NegotiationReport GetNegotiationReport(size_t expectedPeerCount);
+
 enum class RegisterResult : uint8_t {
     Added,
     DuplicateId,
