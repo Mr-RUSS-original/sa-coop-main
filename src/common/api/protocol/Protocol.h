@@ -64,7 +64,7 @@ enum MsgId : uint8_t {
     S_INVITE = 34,           // str invite code for internet play (when the server learned its public address)
     S_WORLD_NEWGAME = 35,    // to a partner: start a new game and join the host where the prologue left it
     S_WORLD_WAIT = 36,       // to a partner: the host plays a new game's prologue, keep waiting
-    S_MOD_SYNC = 37,         // UMS: u8 sender id, u16 format version, u16 byte count, opaque inventory
+    S_MOD_SYNC = 37,         // UMS: u8 sender id, u8 status, u16 format version, u16 byte count, optional inventory
 
     // ---- relayed game messages (client <-> client) ----
     G_FIRST = 64,
@@ -295,7 +295,7 @@ struct Hello {
     std::string password;
     bool wantsHost = false;
     uint32_t exeSize = 0;
-    bool supportsModSync = false;
+    bool supportsModSync = false;  // optional trailing hello field; absent means a legacy client
 
     void Write(Writer& w) const {
         w.U32(protocol);
@@ -334,7 +334,7 @@ struct Welcome {
     bool partnerTeleport = true;  // the partners may use /tp and /tphere (the host's choice too)
     bool sharedLife = false;      // a partner's death fails the host's story mission (the host's choice too)
     bool partnerCheats = true;    // the partners' cheat codes work (the host's choice too; 0.3.3's servers send none)
-    bool supportsModSync = false;
+    bool supportsModSync = false;  // optional trailing welcome field; absent means a legacy server
     std::vector<PlayerEntry> players;  // already connected players (excluding you)
 
     void Write(Writer& w) const {
