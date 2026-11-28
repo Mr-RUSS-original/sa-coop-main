@@ -134,6 +134,12 @@ The current network protocol uses one-byte message IDs. IDs below 64 are service
 
 Before wiring UMS into the transport, implementation must inspect the complete MsgId enum, server dispatch/relay code, packet-size limits, channel mapping, build files and protocol documentation.
 
+## Current implementation status
+
+The first client-side code slice now provides a bounded in-process registry for SDK-registered mods, descriptor validation, duplicate-ID rejection and exact capability compatibility checks. It is registered as a normal SA:COOP client module and reports the local inventory in the log. The repository build script discovers client C++ sources recursively, so the new implementation files are included automatically.
+
+This slice is not yet a multiplayer feature: manifest file discovery, external plugin ABI, peer inventory exchange, server-side event policy and actual mod event transport remain pending. The lifecycle log deliberately reports that network negotiation is pending; local registration must not be mistaken for a completed session handshake.
+
 ## Delivery plan
 
 ### Milestone 0 — repository audit
