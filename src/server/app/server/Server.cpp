@@ -40,6 +40,7 @@ static bool ParseUmsCapabilities(const std::vector<uint8_t>& inventory,
     for (uint8_t i = 0; i < modCount; ++i) {
         const std::string modId = r.Str(96);
         const std::string name = r.Str(80);
+        (void)name;
         const std::string version = r.Str(32);
         const uint16_t apiVersion = r.U16();
         const std::string contentHash = r.Str(128);
@@ -59,7 +60,14 @@ static bool ParseUmsCapabilities(const std::vector<uint8_t>& inventory,
             if (!r.Ok() || !ValidUmsId(capId) || schemaVersion == 0 || authority > 2 ||
                 transport > 1 || maxPayloadBytes == 0 || maxPayloadBytes > 4096 || required > 1)
                 return false;
-            UMSCapabilityInfo info{schemaVersion, authority, transport, maxPayloadBytes};
+            UMSCapabilityInfo info;
+            info.modVersion = version;
+            info.contentHash = contentHash;
+            info.apiVersion = apiVersion;
+            info.schemaVersion = schemaVersion;
+            info.authority = authority;
+            info.transport = transport;
+            info.maxPayloadBytes = maxPayloadBytes;
             if (!parsed.emplace(modId + ":" + capId, info).second) return false;
         }
     }
@@ -909,7 +917,7 @@ void Server::Relay(Player& from, uint8_t channel, const uint8_t* data, size_t si
             size < 1 + 1 + 2 + 2 || size > kMaxEventWireBytes) return;
         Reader event(data + 1, size - 1);
         std::string capability = event.Str(193);
-        (void)event.U16(); // sender-local sequence; receivers discard stale state updates
+        (void)event.U16(); // sender-local sequence reserved for adapter-level stale-event filtering
         auto payload = event.Bytes(4096);
         if (!event.Ok() || event.Remaining() != 0 || payload.empty()) return;
         auto declared = from.umsCapabilities.find(capability);
@@ -935,7 +943,11 @@ void Server::Relay(Player& from, uint8_t channel, const uint8_t* data, size_t si
             if (!peer.joined || &peer == &from || !peer.umsEnabled) continue;
             auto remoteCapability = peer.umsCapabilities.find(capability);
             if (remoteCapability == peer.umsCapabilities.end() ||
-                remoteCapability->second.schemaVersion != declared->second.schemaVersion ||
+                remoteCapability->second.modVersion != declared->second.modVersion ||
+            remoteCapability->second.apiVersion != declared->second.apiVersion ||
+            (!remoteCapability->second.contentHash.empty() && !declared->second.contentHash.empty() &&
+             remoteCapability->second.contentHash != declared->second.contentHash) ||
+            remoteCapability->second.schemaVersion != declared->second.schemaVersion ||
                 remoteCapability->second.authority != declared->second.authority ||
                 remoteCapability->second.transport != declared->second.transport ||
                 remoteCapability->second.maxPayloadBytes != declared->second.maxPayloadBytes) continue;
