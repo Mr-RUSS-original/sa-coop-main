@@ -22,6 +22,7 @@
 #include "shared/game/Game.h"
 #include "shared/game/Script.h"
 #include "shared/lib/core/Core.h"
+#include "shared/lib/mod-sync/ModSync.h"
 #include "shared/lib/firewall/Firewall.h"
 #include "shared/ui/chat/Chat.h"
 
@@ -36,6 +37,7 @@ int g_hostSlot = 0;          // slot chosen for hosting (0 = current game)
 uint16_t g_port = 7788;
 std::string g_password, g_hostAddr;
 bool g_isHosting = false;
+bool g_onlinePending = false;  // UMS negotiation must finish before loading or starting the shared world
 uint64_t g_phaseTime = 0;
 int g_connectAttempts = 0;
 
@@ -63,6 +65,7 @@ void SetPhase(Phase p) {
 }
 
 void Fail(const std::string& why) {
+    g_onlinePending = false;
     g_error = why;
     g_hasSpot = false;  // a reload that failed: its spot is no use to the next world
     g_pendingWorld.clear();
@@ -480,6 +483,7 @@ void Join(const std::string& hostArg, uint16_t port, const std::string& password
 }
 
 void Leave() {
+    g_onlinePending = false;
     SaveProfileNow();  // saved every 30 s otherwise: up to that much of the partner's progress was lost on leaving
     Net().Disconnect();
     StopServerProcess();
@@ -577,8 +581,19 @@ void Update() {
     if (!net.Online()) lastStatus = -1;
     static bool wasOnline = false;
     bool online = net.Online();
-    if (online && !wasOnline) OnOnline();
+    if (online && !wasOnline) g_onlinePending = true;
+    if (online && g_onlinePending) {
+        const auto report = modsync::GetNegotiationReport(net.Peers().size());
+        if (report.state == modsync::NegotiationState::Ready) {
+            g_onlinePending = false;
+            OnOnline();
+        } else if (report.state == modsync::NegotiationState::RequiredMismatch) {
+            Fail(TR("Несовместимые обязательные моды. У всех игроков должны быть одинаковые версии модов и необходимые возможности UMS.",
+                    "Required mods are incompatible. Every player must have matching mod versions and required UMS capabilities."));
+        }
+    }
     if (!online && wasOnline && g_phase != Phase::Idle) {
+        g_onlinePending = false;
         SetPhase(Phase::Idle);
         g_error = net.FailReason();
     }
