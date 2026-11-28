@@ -136,8 +136,8 @@ void Session::Update() {
                     modsync::Capability policy;
                     if (modsync::GetCapabilityPolicy(capability, policy) &&
                         payload.size() <= policy.maxPayloadBytes &&
-                        (policy.transport == modsync::Transport::Reliable ||
-                         policy.transport == modsync::Transport::State) &&
+                        (pkt.channel == CH_RELIABLE ? policy.transport == modsync::Transport::Reliable
+                                                    : pkt.channel == CH_STATE && policy.transport == modsync::Transport::State) &&
                         (policy.authority != modsync::Authority::Host || from == m_hostId) &&
                         policy.authority != modsync::Authority::ServerValidated)
                         handler->second(from, payload);
