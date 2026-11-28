@@ -196,6 +196,7 @@ void Session::Update() {
         }
         m_net.Stop();
         m_peers.clear();
+        m_lastModEventSequence.clear();
         modsync::ResetSession();
         m_umsInventory.clear();
         m_umsSupported = false;
