@@ -134,7 +134,9 @@ bool AcceptPeerInventory(uint8_t peerId, const uint8_t* data, size_t size) {
         mod.version = r.Str(32);
         mod.apiVersion = r.U16();
         mod.contentHash = r.Str(128);
-        mod.sessionRequired = r.Bool();
+        uint8_t sessionRequired = r.U8();
+        if (sessionRequired > 1) return false;
+        mod.sessionRequired = sessionRequired != 0;
         uint8_t capCount = r.U8();
         if (capCount > kMaxCapabilitiesPerMod) return false;
         mod.capabilities.reserve(capCount);
@@ -145,7 +147,9 @@ bool AcceptPeerInventory(uint8_t peerId, const uint8_t* data, size_t size) {
             uint8_t authority = r.U8();
             uint8_t transport = r.U8();
             cap.maxPayloadBytes = r.U16();
-            cap.required = r.Bool();
+            uint8_t required = r.U8();
+            if (required > 1) return false;
+            cap.required = required != 0;
             if (authority > (uint8_t)Authority::ServerValidated ||
                 transport > (uint8_t)Transport::State) return false;
             cap.authority = (Authority)authority;
@@ -265,6 +269,7 @@ NegotiationReport GetNegotiationReport(size_t expectedPeerCount) {
 void ResetForTests() {
     std::lock_guard<std::mutex> lock(RegistryMutex());
     Registry().clear();
+    PeerRegistry().clear();
 }
 
 }  // namespace coop::modsync
