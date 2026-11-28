@@ -22,8 +22,8 @@ struct EntityHandle {
 
 class EntityRegistry {
 public:
-    static constexpr size_t kMaxEntitiesPerOwner = 1024;
-    static constexpr size_t kMaxSnapshotBytes = 8192;
+    static constexpr size_t kMaxEntitiesPerOwner = 682;
+    static constexpr size_t kMaxSnapshotBytes = 4096;
 
     // Creates/reuses a local owner's ID and advances its generation.
     bool Create(uint8_t localOwnerId, uint16_t entityId, EntityHandle& out);
