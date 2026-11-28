@@ -26,6 +26,7 @@ void Session::Connect(const std::string& host, uint16_t port, const std::string&
     m_failReason.clear();
     m_peers.clear();
     m_modEventSequence = 0;
+    m_lastModEventSequence.clear();
     modsync::ResetSession();
     m_umsInventory.clear();
     m_umsSupported = false;
@@ -46,6 +47,7 @@ void Session::Disconnect(const std::string& reason) {
     m_net.TakeDisconnectEvent();
     if (m_state == State::Online || m_state == State::Connecting) m_state = State::Offline;
     m_peers.clear();
+    m_lastModEventSequence.clear();
     modsync::ResetSession();
     m_umsInventory.clear();
     m_umsSupported = false;
@@ -128,10 +130,14 @@ void Session::Update() {
             Reader r(pkt.data.data() + 2, pkt.data.size() - 2);
             if (id == G_MOD_EVENT) {
                 std::string capability = r.Str(modsync::kMaxCapabilityKeyBytes);
-                (void)r.U16(); // sequence is reserved for stale-state filtering in the SDK layer
+                const uint16_t sequence = r.U16();
                 auto payload = r.Bytes(modsync::kMaxPayloadBytes);
                 auto handler = m_modEventHandlers.find(capability);
-                if (r.Ok() && r.Remaining() == 0 && !payload.empty() &&
+                const auto sequenceKey = std::make_pair(from, capability);
+                auto lastSequence = m_lastModEventSequence.find(sequenceKey);
+                const bool freshSequence = lastSequence == m_lastModEventSequence.end() ||
+                    static_cast<int16_t>(sequence - lastSequence->second) > 0;
+                if (r.Ok() && r.Remaining() == 0 && !payload.empty() && freshSequence &&
                     modsync::IsCapabilityEnabled(capability, m_peers.size()) &&
                     handler != m_modEventHandlers.end()) {
                     modsync::Capability policy;
@@ -141,7 +147,10 @@ void Session::Update() {
                                                     : pkt.channel == CH_STATE && policy.transport == modsync::Transport::State) &&
                         (policy.authority != modsync::Authority::Host || from == m_hostId) &&
                         policy.authority != modsync::Authority::ServerValidated)
-                        handler->second(from, payload);
+                        {
+                            m_lastModEventSequence[sequenceKey] = sequence;
+                            handler->second(from, payload);
+                        }
                 }
             } else if (m_handlers[id]) m_handlers[id](from, r);
         } else {
@@ -275,6 +284,10 @@ void Session::HandleService(uint8_t id, Reader& r) {
             uint8_t pid = r.U8();
             if (onPeerLeave) onPeerLeave(pid);
             m_peers.erase(pid);
+            for (auto it = m_lastModEventSequence.begin(); it != m_lastModEventSequence.end();) {
+                if (it->first.first == pid) it = m_lastModEventSequence.erase(it);
+                else ++it;
+            }
             modsync::RemovePeerInventory(pid);
             break;
         }
