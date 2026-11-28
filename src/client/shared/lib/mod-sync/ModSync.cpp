@@ -296,7 +296,8 @@ NegotiationReport GetNegotiationReport(size_t expectedPeerCount) {
 
             for (const Capability& remoteCap : remoteMod.capabilities) {
                 const Capability* localCap = findCapability(*localMod, remoteCap.id);
-                bool compatible = localMod->apiVersion == remoteMod.apiVersion &&
+                bool compatible = LocalInventoryAvailable() &&
+                    localMod->apiVersion == remoteMod.apiVersion &&
                     (localMod->contentHash.empty() || remoteMod.contentHash.empty() ||
                      localMod->contentHash == remoteMod.contentHash) &&
                     localCap && IsCapabilityCompatible(*localCap, remoteCap);
