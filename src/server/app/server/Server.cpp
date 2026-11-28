@@ -853,7 +853,7 @@ void Server::Relay(Player& from, uint8_t channel, const uint8_t* data, size_t si
         Reader event(data + 1, size - 1);
         std::string capability = event.Str(96);
         (void)event.U16(); // sender-local sequence; receivers discard stale state updates
-        auto payload = event.Bytes(modsync::kMaxPayloadBytes);
+        auto payload = event.Bytes(4096);
         if (!event.Ok() || event.Remaining() != 0 || capability.size() < 3 || payload.empty()) return;
         const uint32_t now = enet_time_get();
         if (now - from.umsEventWindow >= 1000) {
