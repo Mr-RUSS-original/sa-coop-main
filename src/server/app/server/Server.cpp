@@ -18,6 +18,56 @@ static constexpr uint32_t kColorServer = 0xFFC864FF;  // RGBA, orange-ish
 static constexpr uint32_t kColorInfo = 0xA0C8FFFF;
 static constexpr uint32_t kColorError = 0xFF6464FF;
 
+static bool ValidUmsId(const std::string& id) {
+    if (id.size() < 3 || id.size() > 96) return false;
+    auto valid = [](unsigned char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+    };
+    if (!((id.front() >= 'a' && id.front() <= 'z') || (id.front() >= '0' && id.front() <= '9')) ||
+        !((id.back() >= 'a' && id.back() <= 'z') || (id.back() >= '0' && id.back() <= '9'))) return false;
+    for (unsigned char c : id) if (!valid(c)) return false;
+    return true;
+}
+
+static bool ParseUmsCapabilities(const std::vector<uint8_t>& inventory,
+                                 std::map<std::string, UMSCapabilityInfo>& capabilities) {
+    if (inventory.empty() || inventory.size() > kMaxModSyncInventoryBytes) return false;
+    Reader r(inventory.data(), inventory.size());
+    const uint8_t modCount = r.U8();
+    if (!r.Ok() || modCount > 128) return false;
+    std::map<std::string, UMSCapabilityInfo> parsed;
+    std::vector<std::string> modIds;
+    for (uint8_t i = 0; i < modCount; ++i) {
+        const std::string modId = r.Str(96);
+        const std::string name = r.Str(80);
+        const std::string version = r.Str(32);
+        const uint16_t apiVersion = r.U16();
+        const std::string contentHash = r.Str(128);
+        const uint8_t sessionRequired = r.U8();
+        const uint8_t capCount = r.U8();
+        if (!r.Ok() || !ValidUmsId(modId) || name.empty() || version.empty() || apiVersion == 0 ||
+            sessionRequired > 1 || capCount == 0 || capCount > 64) return false;
+        for (const std::string& old : modIds) if (old == modId) return false;
+        modIds.push_back(modId);
+        for (uint8_t j = 0; j < capCount; ++j) {
+            const std::string capId = r.Str(96);
+            const uint16_t schemaVersion = r.U16();
+            const uint8_t authority = r.U8();
+            const uint8_t transport = r.U8();
+            const uint16_t maxPayloadBytes = r.U16();
+            const uint8_t required = r.U8();
+            if (!r.Ok() || !ValidUmsId(capId) || schemaVersion == 0 || authority > 2 ||
+                transport > 1 || maxPayloadBytes == 0 || maxPayloadBytes > 4096 || required > 1)
+                return false;
+            UMSCapabilityInfo info{schemaVersion, authority, transport, maxPayloadBytes};
+            if (!parsed.emplace(modId + ":" + capId, info).second) return false;
+        }
+    }
+    if (!r.Ok() || r.Remaining() != 0) return false;
+    capabilities = std::move(parsed);
+    return true;
+}
+
 bool Server::Start(const Config& cfg) {
     m_cfg = cfg;
     if (m_cfg.maxPlayers < 1) m_cfg.maxPlayers = 1;
@@ -332,6 +382,13 @@ void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
     p.umsInventoryUnavailable = byteCount == 0;
     p.umsFormatVersion = formatVersion;
     p.umsInventory = std::move(inventory);
+    p.umsCapabilities.clear();
+    if (p.umsEnabled && !ParseUmsCapabilities(p.umsInventory, p.umsCapabilities)) {
+        LOGW("UMS inventory rejected from %s (invalid capability metadata)", p.name.c_str());
+        enet_peer_disconnect_later(p.peer, 0);
+        p.umsEnabled = false;
+        return;
+    }
 
     auto sendStatus = [](Player& to, const Player& from, uint8_t status) {
         if (!to.peer || !to.umsSupported) return;
@@ -854,7 +911,12 @@ void Server::Relay(Player& from, uint8_t channel, const uint8_t* data, size_t si
         std::string capability = event.Str(193);
         (void)event.U16(); // sender-local sequence; receivers discard stale state updates
         auto payload = event.Bytes(4096);
-        if (!event.Ok() || event.Remaining() != 0 || capability.size() < 3 || payload.empty()) return;
+        if (!event.Ok() || event.Remaining() != 0 || payload.empty()) return;
+        auto declared = from.umsCapabilities.find(capability);
+        if (declared == from.umsCapabilities.end() || payload.size() > declared->second.maxPayloadBytes ||
+            declared->second.transport != (channel == CH_RELIABLE ? 0 : 1) ||
+            declared->second.authority == 2 ||
+            (declared->second.authority == 0 && !from.isHost)) return;
         const uint32_t now = enet_time_get();
         if (now - from.umsEventWindow >= 1000) {
             from.umsEventWindow = now;
@@ -871,6 +933,12 @@ void Server::Relay(Player& from, uint8_t channel, const uint8_t* data, size_t si
         bool eventSent = false;
         for (auto& peer : m_players) {
             if (!peer.joined || &peer == &from || !peer.umsEnabled) continue;
+            auto remoteCapability = peer.umsCapabilities.find(capability);
+            if (remoteCapability == peer.umsCapabilities.end() ||
+                remoteCapability->second.schemaVersion != declared->second.schemaVersion ||
+                remoteCapability->second.authority != declared->second.authority ||
+                remoteCapability->second.transport != declared->second.transport ||
+                remoteCapability->second.maxPayloadBytes != declared->second.maxPayloadBytes) continue;
             if (channel == CH_STATE && peer.status != STATUS_INGAME) continue;
             if (enet_peer_send(peer.peer, channel, eventPacket) != 0) continue;
             eventSent = true;
