@@ -17,10 +17,10 @@ The existing `C_HELLO` payload has an optional trailing `bool supportsModSync`; 
 
 | ID | Direction | Name | Payload |
 | --- | --- | --- | --- |
-| 13 | Client → server | `C_MOD_SYNC` | `u16 formatVersion, u16 byteCount, byte[byteCount] inventory` |
+| 13 | Client → server | `C_MOD_SYNC` | `u16 formatVersion, u16 byteCount, byte[byteCount] inventory` (`byteCount = 0` means this client cannot provide a bounded inventory) |
 | 37 | Server → client | `S_MOD_SYNC` | `u8 senderId, u8 status, u16 formatVersion, u16 byteCount, byte[byteCount] inventory` |
 
-`S_MOD_SYNC.status` is `0` (peer does not support UMS), `1` (peer supports UMS but its inventory has not arrived), or `2` (inventory follows). Statuses 0 and 1 require `byteCount = 0`; status 2 requires a non-empty bounded inventory. The inventory is metadata only; it must never contain executable code, DLLs, CLEO bytecode, or arbitrary memory patches. The server validates sender membership, channel, format version, and maximum byte count before storing or forwarding it. Clients validate the full inventory structure.
+`S_MOD_SYNC.status` is `0` (peer does not support UMS), `1` (peer supports UMS but its inventory has not arrived), or `2` (inventory follows). Statuses 0 and 1 require `byteCount = 0`; status 2 requires a non-empty bounded inventory. A client with the UMS protocol but an inventory exceeding its local bound sends `C_MOD_SYNC` with `byteCount = 0`; the server reports that peer as unsupported rather than leaving other clients waiting. The inventory is metadata only; it must never contain executable code, DLLs, CLEO bytecode, or arbitrary memory patches. The server validates sender membership, channel, format version, and maximum byte count before storing or forwarding it. Clients validate the full inventory structure.
 
 ## Compatibility
 
