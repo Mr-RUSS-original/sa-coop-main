@@ -37,19 +37,17 @@ The exact ModLoader/CLEO discovery paths and supported metadata formats must be 
 
 Complex mods use the SDK to register a descriptor and subscribe to session/entity lifecycle callbacks. They publish semantic events such as ability.started, weapon.mode_changed, mission.objective_updated or vehicle.custom_state; they do not send raw pointers or game addresses.
 
-The current negotiation query is available to client-side SDK integrations. Call it with the current number of remote session peers; it waits only for UMS-capable peers to provide inventories, while treating legacy peers as unsupported. Do not activate mod gameplay while the state is `Pending` or `RequiredMismatch`:
+The public SDK compatibility query waits for all expected peer inventories, while treating legacy peers as unsupported. Do not activate synchronized gameplay while the state is `Pending` or `RequiredMismatch`:
 
 ```cpp
-const auto report = coop::modsync::GetNegotiationReport(coop::Net().Peers().size());
+const auto report = coop::modsync::sdk::Compatibility();
 if (report.state != coop::modsync::NegotiationState::Ready) {
-    // Keep this mod's synchronized gameplay inactive until the session is compatible.
+    // Keep synchronized gameplay inactive until the session is compatible.
     return;
 }
 
 const std::string key = "com.example.my_mod:ability.started";
-const bool enabled = std::find(report.enabledCapabilities.begin(),
-                               report.enabledCapabilities.end(), key) !=
-                    report.enabledCapabilities.end();
+if (!coop::modsync::sdk::IsEnabled(key)) return;
 ```
 
 The first public C++ facade is available in `shared/lib/mod-sync/ModSyncSDK.h` under `coop::modsync::sdk`. It exposes registration, compatibility queries, capability enablement and event send/receive without requiring mod authors to call the internal `Session` API.
