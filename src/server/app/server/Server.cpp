@@ -843,6 +843,43 @@ void Server::WaitProfileWrites() {
 
 void Server::Relay(Player& from, uint8_t channel, const uint8_t* data, size_t size, uint32_t flags) {
     if (channel >= CH_COUNT) return;
+
+    // UMS events use a dedicated bounded envelope. They are forwarded only between
+    // clients that completed inventory exchange; legacy peers never receive this traffic.
+    if (data[0] == G_MOD_EVENT) {
+        constexpr size_t kMaxEventWireBytes = 1 + 1 + 96 + 2 + 2 + modsync::kMaxPayloadBytes;
+        if (!from.umsEnabled || (channel != CH_RELIABLE && channel != CH_STATE) ||
+            size < 1 + 1 + 2 + 2 || size > kMaxEventWireBytes) return;
+        Reader event(data + 1, size - 1);
+        std::string capability = event.Str(96);
+        (void)event.U16(); // sender-local sequence; receivers discard stale state updates
+        auto payload = event.Bytes(modsync::kMaxPayloadBytes);
+        if (!event.Ok() || event.Remaining() != 0 || capability.size() < 3 || payload.empty()) return;
+        const uint32_t now = enet_time_get();
+        if (now - from.umsEventWindow >= 1000) {
+            from.umsEventWindow = now;
+            from.umsEventCount = 0;
+        }
+        if (++from.umsEventCount > 60) return;
+
+        ENetPacket* eventPacket = enet_packet_create(nullptr, size + 1,
+            flags & (ENET_PACKET_FLAG_RELIABLE | ENET_PACKET_FLAG_UNSEQUENCED));
+        if (!eventPacket) return;
+        eventPacket->data[0] = data[0];
+        eventPacket->data[1] = from.id;
+        memcpy(eventPacket->data + 2, data + 1, size - 1);
+        bool eventSent = false;
+        for (auto& peer : m_players) {
+            if (!peer.joined || &peer == &from || !peer.umsEnabled) continue;
+            if (channel == CH_STATE && peer.status != STATUS_INGAME) continue;
+            if (enet_peer_send(peer.peer, channel, eventPacket) != 0) continue;
+            eventSent = true;
+            peer.sentBytes += size + 1;
+        }
+        if (!eventSent) enet_packet_destroy(eventPacket);
+        return;
+    }
+
     // [id][sender][payload]
     ENetPacket* pkt = enet_packet_create(nullptr, size + 1, flags & (ENET_PACKET_FLAG_RELIABLE | ENET_PACKET_FLAG_UNSEQUENCED));
     pkt->data[0] = data[0];
