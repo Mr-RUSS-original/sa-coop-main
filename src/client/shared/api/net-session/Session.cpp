@@ -25,6 +25,7 @@ void Session::Connect(const std::string& host, uint16_t port, const std::string&
     m_wantsHost = wantsHost;
     m_failReason.clear();
     m_peers.clear();
+    m_modEventSequence = 0;
     modsync::ResetSession();
     m_umsInventory.clear();
     m_umsSupported = false;
