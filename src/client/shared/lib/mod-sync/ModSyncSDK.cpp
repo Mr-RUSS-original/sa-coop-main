@@ -1,8 +1,24 @@
 #include "shared/lib/mod-sync/ModSyncSDK.h"
 
+#include <utility>
+
+#include "common/api/protocol/Protocol.h"
 #include "shared/api/net-session/Session.h"
 
 namespace coop::modsync::sdk {
+
+RegisterResult RegisterMod(const ModDescriptor& descriptor) {
+    return modsync::Register(descriptor);
+}
+
+NegotiationReport Compatibility() {
+    return modsync::GetNegotiationReport(coop::Net().Peers().size());
+}
+
+bool IsEnabled(const std::string& capabilityKey) {
+    return coop::Net().Online() &&
+           modsync::IsCapabilityEnabled(capabilityKey, coop::Net().Peers().size());
+}
 
 void SetEventHandler(const std::string& capabilityKey, EventHandler handler) {
     coop::Net().SetModEventHandler(capabilityKey, std::move(handler));
