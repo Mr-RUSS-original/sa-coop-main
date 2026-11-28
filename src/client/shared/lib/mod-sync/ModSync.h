@@ -61,4 +61,7 @@ bool IsModCompatible(const ModDescriptor& local, const ModDescriptor& remote);
 // Clears the registry only for tests or controlled shutdown; never call during a session.
 void ResetForTests();
 
+// Internal client-core registration; public mods should use Register().
+void RegisterCoreModule();
+
 }  // namespace coop::modsync
