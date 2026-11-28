@@ -1,0 +1,179 @@
+# Universal Mod Sync
+
+> Status: design and integration plan. The first implementation milestone is the shared mod contract and compatibility handshake; no new wire message IDs are reserved by this document.
+
+## Goal
+
+Universal Mod Sync (UMS) lets players in one SA:COOP session use compatible mods together. It covers more than custom models: gameplay events, abilities, weapons, scripted activities, mission triggers, world entities and optional UI state can be synchronized when a mod exposes a deterministic network contract.
+
+UMS does not promise that arbitrary single-player mods become multiplayer-safe automatically. A mod that changes local game memory, runs opaque CLEO logic, or relies on client-only timing needs an adapter or an SDK integration.
+
+## Design principles
+
+1. **Opt-in authority.** A mod declares which state is authoritative (host, entity owner, or server) and which events may be sent by peers.
+2. **Compatibility before execution.** Peers exchange mod identifiers, versions, protocol versions and capability hashes before a feature is enabled.
+3. **No remote code execution.** Peers exchange validated data/events, never executable scripts, DLLs, CLEO bytecode or arbitrary memory patches.
+4. **Graceful degradation.** Missing or incompatible mods disable only the affected feature unless the mod explicitly marks itself session-required.
+5. **Bounded and validated messages.** Every event has a stable schema, size limit, rate limit, sender/ownership checks and versioning.
+6. **Game-thread safety.** Game API calls and mod callbacks run on the game thread. Network receive handlers enqueue validated work rather than touching game state directly.
+7. **Backward compatibility.** Existing SA:COOP message IDs and payloads remain unchanged. New IDs must be selected only after auditing the complete protocol enum and documenting them in the protocol reference.
+
+## Integration model: automatic discovery + SDK
+
+### Automatic discovery
+
+The client scans known mod metadata locations and supported loader manifests. Discovery produces a local inventory; it does not attempt to reverse-engineer arbitrary code.
+
+A discovered mod can be classified as:
+
+- **Asset-only:** model/texture/audio pack. Verify a stable content fingerprint and report missing or mismatched assets.
+- **Manifest-declared:** a mod ships a UMS manifest describing its ID, version, capabilities and compatibility requirements.
+- **Adapter-supported:** a known loader/mod family has a maintained adapter which maps its documented behavior to UMS events.
+- **Unknown:** visible in diagnostics but not synchronized.
+
+The exact ModLoader/CLEO discovery paths and supported metadata formats must be confirmed against the project's supported game installations before implementation.
+
+### SDK integration
+
+Complex mods use the SDK to register a descriptor and subscribe to session/entity lifecycle callbacks. They publish semantic events such as ability.started, weapon.mode_changed, mission.objective_updated or vehicle.custom_state; they do not send raw pointers or game addresses.
+
+The SDK contract will expose:
+
+- Mod registration and manifest validation.
+- Session compatibility and per-feature enablement.
+- Typed event registration, send and receive.
+- Entity handles with ownership and generation checks.
+- Snapshot/resync hooks for late joiners and reconnects.
+- Diagnostics for rejected events and compatibility failures.
+
+The public API should be C++ first to fit the existing client module architecture. A stable C ABI or IPC bridge can be considered later for external plugins; it is not part of the first milestone.
+
+## Runtime architecture
+
+### 1. Mod registry
+
+Each mod is identified by a reverse-domain or publisher-qualified ID, for example com.example.vehicle_pack. Its descriptor contains:
+
+| Field | Meaning |
+| --- | --- |
+| id | Stable, globally unique mod identifier |
+| version | Human-readable mod version |
+| apiVersion | UMS SDK contract version |
+| contentHash | Optional deterministic hash of sync-relevant assets/config |
+| capabilities | Feature IDs and their schema versions |
+| requirements | Required/optional dependencies and version ranges |
+| flags | Whether the mod is required for joining or only for a feature |
+
+The registry computes a deterministic compatibility result per capability. A mismatch in one capability must not disable unrelated capabilities.
+
+### 2. Compatibility handshake
+
+At session join and resync:
+
+1. Client sends its UMS protocol/API version and bounded mod inventory.
+2. Host/server compares inventories and policy.
+3. Peers receive the agreed capability set and explicit disabled reasons.
+4. Only then may mod events for enabled capabilities be sent.
+5. A changed inventory during a session triggers a controlled resync or disconnect if a required dependency is lost.
+
+Do not trust client-reported names or hashes as proof that code is safe. They are compatibility signals, not attestation.
+
+### 3. Event transport
+
+Use the existing SA:COOP transport and channel semantics where possible:
+
+- Reliable ordered events for one-shot actions and mission transitions.
+- Unreliable sequenced state for continuously changing values.
+- Bulk transfer only for bounded, explicitly approved data; never executable content.
+
+The current protocol relays game messages (IDs at or above 64) without parsing their payload. This is a useful transport foundation, but it means the client SDK must validate payloads and the server still needs policy/rate/size enforcement before a production UMS protocol is considered complete.
+
+A UMS envelope should include at minimum: envelope version, mod ID or negotiated compact mod handle, capability/event ID, schema version, entity reference (when applicable), sequence/tick information, and bounded payload bytes. Exact wire layout and message IDs are deferred until the full enum and server packet limits are audited.
+
+### 4. Authority and entity lifecycle
+
+Every synchronized entity/event declares an authority policy:
+
+- **Host-authoritative:** missions, shared world rules and global scripted state.
+- **Owner-authoritative:** player-owned vehicles, peds or mod-created entities.
+- **Server-validated:** membership, sender identity, quotas and routing policy.
+
+Entity references must include a network ID plus a generation/lifetime discriminator so stale events cannot affect a newly reused ID. Ownership transfer must be explicit. Late joiners receive a snapshot followed by ordered events.
+
+### 5. Feature domains
+
+| Domain | Examples | Primary sync shape |
+| --- | --- | --- |
+| Assets | custom vehicles, skins, objects, audio | fingerprints + availability |
+| Entities | custom vehicles, peds, props | create/update/remove + ownership |
+| Gameplay | abilities, weapon modes, equipment | validated semantic events + state |
+| Scripts | triggers, interactions, side activities | host-authoritative events |
+| Missions | objectives, stages, checkpoints | snapshots + ordered transitions |
+| World | doors, destructibles, physics modifiers | authoritative state |
+| UI | markers, timers, mod menus | replicated presentation state only |
+
+UI synchronization must never be treated as authorization. A visible button or marker cannot grant a gameplay action.
+
+## Security and stability requirements
+
+- Reject unknown mod IDs, capabilities, schema versions and malformed payloads.
+- Enforce per-event and per-peer byte/rate budgets.
+- Validate sender identity and entity ownership for every event.
+- Clamp numeric values and validate enum ranges before applying them to the game.
+- Avoid unbounded strings, allocations and nested payload structures.
+- Do not let network callbacks invoke game functions directly.
+- Do not load or execute files received from peers.
+- Keep a per-session diagnostic log of negotiation and rejected events.
+- Treat hashes as mismatch detection, not anti-cheat guarantees.
+
+## Integration with current SA:COOP code
+
+The client already has a coop::Module lifecycle with install, session, peer, game, frame and render callbacks, and modules are registered through coop::core::RegisterModule. This is the natural lifecycle integration point for the first client-side UMS service.
+
+The current network protocol uses one-byte message IDs. IDs below 64 are service messages handled by the server; IDs 64 and above are relayed game messages. Existing IDs occupy several ranges, including high IDs that are not declared in numerical order. No new ID may be chosen by assuming a gap is free.
+
+Before wiring UMS into the transport, implementation must inspect the complete MsgId enum, server dispatch/relay code, packet-size limits, channel mapping, build files and protocol documentation.
+
+## Delivery plan
+
+### Milestone 0 — repository audit
+- Map protocol IDs, server relay behavior, packet limits and channel mapping.
+- Identify client build registration and module lifecycle.
+- Confirm supported ModLoader/CLEO layouts and current asset handling.
+- Record compatibility constraints and test strategy.
+
+### Milestone 1 — manifest and registry
+- Define a versioned manifest format and parser with strict size/field limits.
+- Add local discovery for manifest-declared mods.
+- Build a deterministic inventory and capability compatibility report.
+- Add diagnostics; no gameplay event transmission yet.
+
+### Milestone 2 — negotiation and transport
+- Add the UMS handshake and negotiated capability set.
+- Add a bounded event envelope and reliable/state transport paths.
+- Add server-side size, rate and session-membership checks.
+- Document and reserve message IDs only after the protocol audit.
+
+### Milestone 3 — SDK and lifecycle
+- Add public registration, callbacks, event schemas and entity handles.
+- Queue inbound callbacks onto the game thread.
+- Add ownership transfer and late-join snapshot/resync.
+
+### Milestone 4 — first adapters and examples
+- Implement asset fingerprint reporting.
+- Add one narrow, testable gameplay adapter and a sample SDK mod.
+- Add automated protocol/compatibility tests before expanding domains.
+
+### Milestone 5 — expand feature coverage
+- Add supported adapters for documented mod families.
+- Add mission/script/UI capabilities with explicit authority.
+- Publish SDK documentation, examples and a compatibility catalogue.
+
+## Acceptance criteria for the first usable release
+
+- Two clients with the same manifest negotiate the same enabled capability set.
+- A missing optional mod disables only its capabilities and reports why.
+- A required-mod mismatch is handled according to host policy before gameplay begins.
+- Malformed, oversized, stale or unauthorized events are rejected without crashing or mutating game state.
+- Late join/resync restores the current state without replaying unsafe historical actions.
+- Existing unmodified SA:COOP sessions continue to work unchanged.
