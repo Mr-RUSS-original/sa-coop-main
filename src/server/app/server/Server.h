@@ -55,7 +55,7 @@ struct Player {
     bool umsInventoryUnavailable = false;
     uint64_t umsConnectTime = 0;
     uint16_t umsFormatVersion = 0;
-    std::vector<uint8_t> umsInventory;
+    std::vector<uint8_t> umsInventory;\n    uint32_t umsEventWindow = 0;\n    uint16_t umsEventCount = 0;
 };
 
 class Server {
