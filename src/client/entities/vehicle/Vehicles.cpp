@@ -93,15 +93,28 @@ void SetupDamageAfterLoad(CVehicle* v) {  // of the exact class
 // owner's car threw the copy's lost bonnet and bumpers off once more, a heap of them by one car (02.11). A part
 // lost since the last rebuild falls once; the ones lost before are only hidden: the spawn gives up with 150 temporary
 // objects about (CObject::nNoTempObjects).
-// Apply only the mechanical part of the owner's damage manager to a mirror.
-// CDamageManager data after its leading float is documented here as:
-//   [0] engine, [1..4] wheels, [5..10] doors, [11..14] lights, [16..19] panels.
-// The latter groups are visual/body state. Rebuilding them with CAutomobile::Fix +
-// SetupDamageAfterLoad overwrites locally simulated dents and repeatedly spawns
-// detached body parts. LocalDent must own those visual deformations on each client.
-void ApplyMechanicalDamage(CVehicle* v, const uint8_t (&damage)[20]) {
+void ApplyDamage(CVehicle* v, const uint8_t (&damage)[20]) {
     uint8_t* dm = (uint8_t*)v + kDamageManager + 4;
-    memcpy(dm, damage, 5);  // engine + four wheel damage states only
+    if (!memcmp(dm, damage, sizeof(damage))) return;
+    uint8_t fresh[20];  // the new state with what the copy had lost already left on
+    memcpy(fresh, damage, sizeof(fresh));
+    for (int d = 0; d < 6; ++d)  // bonnet, boot, the four doors
+        if (dm[5 + d] == 4) fresh[5 + d] = 0;  // DAMSTATE_NOTPRESENT
+    uint32_t had, panels;
+    memcpy(&had, dm + 16, 4);
+    memcpy(&panels, fresh + 16, 4);
+    for (int p : {0, 1, 5, 6})  // the wings, the bumpers
+        if (((had >> 4 * p) & 0xF) == 3) panels &= ~(0xFu << 4 * p);  // DAMSTATE_OPENED_DAMAGED
+    memcpy(fresh + 16, &panels, 4);
+    CallMethod<0x6A3440>(v);  // CAutomobile::Fix
+    memcpy(dm, fresh, sizeof(fresh));
+    SetupDamageAfterLoad(v);
+    memcpy(dm, damage, sizeof(damage));
+    uint16_t& temp = Ref<uint16_t>(0xBB4A70);  // CObject::nNoTempObjects
+    uint16_t kept = temp;
+    temp = 150;
+    SetupDamageAfterLoad(v);
+    temp = kept;
 }
 
 VehicleLook CaptureLook(CVehicle* v) {
@@ -288,13 +301,23 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
     // CVehicle::SetRemap reads the model's four paintjobs at that index, unchecked
     if (nv.look.paintjob >= 0 && nv.look.paintjob < 4 && pj != nv.look.paintjob)
         Cmd(0x06ED).I(h).I(nv.look.paintjob).Run();  // GIVE_VEHICLE_PAINTJOB
-    // against the owner's damage last shown, not the live state: the rebuild itself rewrites some of it (a door that
-    // cannot be damaged, CAutomobile::SetDoorDamage), and the copy was rebuilt twice a second with parts falling each time
-    if (HasDamageManager(v) && (nv.damageOn != v || memcmp(nv.damageShown, nv.look.damage, sizeof(nv.damageShown)))) {
-        ApplyMechanicalDamage(v, nv.look.damage);
-        memcpy(nv.damageShown, nv.look.damage, sizeof(nv.damageShown));
+    // Keep the owner's mechanical damage in sync without rebuilding the mirror's body mesh.
+    // CDamageManager bytes 0..4 are engine + four wheel states; bytes 5..19 describe
+    // doors, lights and body panels. Rebuilding all 20 bytes with ApplyDamage() resets
+    // the local mesh and fights client-side deformation plugins such as LocalDent.
+    // The mirror remains collision-proof; HP, engine state and authoritative wrecking
+    // continue to arrive through VehicleState in ApplyMirror().
+    if (HasDamageManager(v)) {
+        uint8_t* dm = (uint8_t*)v + kDamageManager + 4;
+        constexpr size_t kSyncedMechanicalDamage = 5;  // engine + four wheels
+        if (nv.damageOn != v || memcmp(dm, nv.look.damage, kSyncedMechanicalDamage))
+            memcpy(dm, nv.look.damage, kSyncedMechanicalDamage);
+        memcpy(nv.damageShown, nv.look.damage, kSyncedMechanicalDamage);
         nv.damageOn = v;
-    } else if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy((uint8_t*)v + kBikeTyres, nv.look.bikeTyres, 2);
+    }
+    // Bikes have no automobile CDamageManager: keep their two tyre states networked.
+    if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE)
+        memcpy((uint8_t*)v + kBikeTyres, nv.look.bikeTyres, 2);
     // the lock it had when it became known stayed: a mission car locked then held the partner who got in, after the
     // mission it was opened only in the owner's game (the Savanna of "Cesar Vialpando"); same rule as at the spawn
     v->DoorLock() = nv.look.lock == 2 && !nv.script ? 1 : nv.look.lock;

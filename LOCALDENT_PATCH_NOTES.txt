@@ -1,0 +1,34 @@
+SA-COOP LocalDent compatibility patch
+
+What changed
+-------------
+In src/client/entities/vehicle/Vehicles.cpp, mirror vehicles no longer call ApplyDamage()
+for the complete 20-byte CDamageManager body state. Instead, the mirror copies only bytes
+0..4 (engine + four wheel states) and continues to copy the two bike tyre states.
+This prevents SA-COOP's periodic body-damage rebuild from repeatedly resetting locally
+deformed body geometry.
+
+What remains authoritative/networked
+------------------------------------
+- VehicleState health and F_WRECKED handling are unchanged.
+- Engine on/off state is still applied from VehicleState.
+- Automobile engine/wheel damage bytes (0..4) remain in G_VEH_STATUS.
+- Bike tyre states remain in G_VEH_STATUS.
+- Mirror PF_COLLISION_PROOF behavior is unchanged to prevent local collision damage
+  from independently destroying a remote-owned vehicle.
+
+What is intentionally local
+---------------------------
+Doors, lights and body-panel damage bytes (5..19) are no longer applied to mirror cars.
+That is intentional for the requested local visual deformation behavior.
+
+Important limitations
+---------------------
+This is a source patch, not a compiled COOP DLL. Build the project using its normal
+Windows toolchain. It has not been runtime-tested with LocalDent. The byte layout is
+identified by the project's existing CDamageManager comments and offsets; verify in-game
+that puncture visuals are refreshed on both clients. If wheel status is stored/updated by
+an additional game-side routine rather than read directly from these bytes, a follow-up
+small wheel-refresh hook may be needed.
+
+The LocalDent ASI/INI are not modified. Keep LocalDent installed and enabled on both clients.
