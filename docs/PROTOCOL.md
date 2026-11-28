@@ -13,13 +13,15 @@ Channels are declared in `Protocol.h`: reliable ordered events, unreliable seque
 
 ## UMS inventory service messages
 
+The existing `C_HELLO` payload has an optional trailing `bool supportsModSync`; the existing `S_WELCOME` payload has an optional trailing `bool supportsModSync`. Older endpoints ignore these trailing fields, while new endpoints treat their absence as `false`.
+
 | ID | Direction | Name | Payload |
 | --- | --- | --- | --- |
 | 13 | Client → server | `C_MOD_SYNC` | `u16 formatVersion, u16 byteCount, byte[byteCount] inventory` |
-| 37 | Server → client | `S_MOD_SYNC` | `u8 senderId, u16 formatVersion, u16 byteCount, byte[byteCount] inventory` |
+| 37 | Server → client | `S_MOD_SYNC` | `u8 senderId, u8 status, u16 formatVersion, u16 byteCount, byte[byteCount] inventory` |
 
-These IDs are reserved for the Universal Mod Sync inventory exchange. The inventory is metadata only; it must never contain executable code, DLLs, CLEO bytecode, or arbitrary memory patches. The server must validate sender membership, channel, format version, and the maximum byte count before storing or forwarding it. Inventory exchange does not by itself authorize mod events; event policy and per-capability negotiation remain separate work.
+`S_MOD_SYNC.status` is `0` (peer does not support UMS), `1` (peer supports UMS but its inventory has not arrived), or `2` (inventory follows). Statuses 0 and 1 require `byteCount = 0`; status 2 requires a non-empty bounded inventory. The inventory is metadata only; it must never contain executable code, DLLs, CLEO bytecode, or arbitrary memory patches. The server validates sender membership, channel, format version, and maximum byte count before storing or forwarding it. Clients validate the full inventory structure.
 
 ## Compatibility
 
-Older servers ignore unknown client service IDs and older clients ignore unknown server service IDs, but they do not participate in UMS. UMS must remain optional for sessions with legacy peers. Existing message IDs and payloads must not be changed.
+Older servers ignore the optional trailing UMS flag and unknown service IDs. A new client connected to an older server sees the missing welcome flag and treats all peers as legacy; optional UMS capabilities remain disabled and required ones produce a compatibility mismatch. New servers identify old clients by the missing hello flag and explicitly report them as legacy to UMS-aware peers. Older clients ignore the optional trailing welcome flag and never receive UMS status packets. Existing message IDs and established payload fields are unchanged.
