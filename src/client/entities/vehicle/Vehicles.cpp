@@ -931,12 +931,10 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
         Net().Send(proto::CH_RELIABLE, w);
     }
     if (v->CreatedBy() != VEHICLE_CREATED_MISSION) Protect(nv);  // a script let it go meanwhile (its mission ended)
-    // A crash dents and burns a car in its owner's game. Here one heavy hit (a Rhino's ram counts 15 times) blew the copy
-    // up at once (CAutomobile::VehicleDamage), its people died here with it, and the wreck stayed while the car drove on.
-    if (!(v->PhysicalFlags() & CPhysical::PF_COLLISION_PROOF)) {
-        v->PhysicalFlags() |= CPhysical::PF_COLLISION_PROOF;
-        nv.crashProofHere = true;
-    }
+    // Mirrors must remain physically collidable so client-side deformation plugins can observe
+    // local impacts. Local GTA vehicle damage is suppressed in Damage.cpp's VehicleDamage hooks;
+    // authoritative HP, engine and wheel state still come from the owner below.
+    // Do not set PF_COLLISION_PROOF here: it also interferes with collision-driven deformation.
     // burnt out: only where it lies is followed. Each game's blast throws the wreck its own way, and the copy stayed
     // where its own blast threw it (cars on their roofs here, on their wheels there)
     bool wreck = v->Status() == STATUS_WRECKED;

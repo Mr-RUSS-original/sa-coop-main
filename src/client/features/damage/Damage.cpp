@@ -616,10 +616,19 @@ using VehicleDamageFn = void(__fastcall*)(CVehicle*, void*, float, int, CEntity*
 VehicleDamageFn g_origBikeDamage = nullptr, g_origCarDamage = nullptr;
 void __fastcall HookBikeDamage(CVehicle* v, void* edx, float force, int part, CEntity* by, CVector* at, CVector* dir, int weapon) {
     if (force == 0.0f && Net().Online()) RammedPoliceCopy(v);  // 0: the collision's own values
+    // A mirror is simulated physically on this client for local deformation, but its mechanical
+    // damage belongs to its owner. Do not let this game's collision/weapon damage alter its tyres,
+    // engine, health or wreck state; the owner's G_VEH_STATUS / VehicleState updates those.
+    if (Net().Online())
+        if (NetVehicle* nv = Vehicles::Instance().Find(v); nv && Vehicles::Instance().IsMirror(*nv)) return;
     g_origBikeDamage(v, edx, force, part, by, at, dir, weapon);
 }
 void __fastcall HookCarDamage(CVehicle* v, void* edx, float force, int part, CEntity* by, CVector* at, CVector* dir, int weapon) {
     if (force == 0.0f && Net().Online()) RammedPoliceCopy(v);
+    // Keep local collision response available to plugins, but only the owner may apply GTA's
+    // mechanical/health damage to a networked vehicle.
+    if (Net().Online())
+        if (NetVehicle* nv = Vehicles::Instance().Find(v); nv && Vehicles::Instance().IsMirror(*nv)) return;
     g_origCarDamage(v, edx, force, part, by, at, dir, weapon);
 }
 
