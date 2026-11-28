@@ -29,7 +29,13 @@ bool EntityRegistry::AcceptRemote(uint8_t senderId, const EntityHandle& handle) 
         return false;
     const Key key{senderId, handle.entityId};
     auto live = m_live.find(key);
-    if (live != m_live.end()) return live->second == handle.generation;
+    if (live != m_live.end()) {
+        if (handle.generation == live->second) return true;
+        if (handle.generation < live->second) return false;
+        live->second = handle.generation;
+        m_lastGeneration[key] = handle.generation;
+        return true;
+    }
     auto last = m_lastGeneration.find(key);
     if (last != m_lastGeneration.end() && handle.generation <= last->second) return false;
     size_t count = 0;
