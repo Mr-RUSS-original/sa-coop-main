@@ -25,3 +25,8 @@ The existing `C_HELLO` payload has an optional trailing `bool supportsModSync`; 
 ## Compatibility
 
 Older servers ignore the optional trailing hello field; the new client does not send `C_MOD_SYNC` when the welcome flag is absent. If an unknown service ID is received anyway, the legacy server logs it and ignores it without disconnecting. A new client connected to an older server sees the missing welcome flag and treats all peers as legacy; optional UMS capabilities remain disabled and required ones produce a compatibility mismatch. New servers identify old clients by the missing hello flag and explicitly report them as legacy to UMS-aware peers. Older clients ignore the optional trailing welcome flag and never receive UMS status packets. Existing message IDs and established payload fields are unchanged.
+
+
+## Universal Mod Sync event relay
+
+UMS custom events use relayed game message ID `G_MOD_EVENT = 189` (an unused ID in the current protocol table). The wire payload after the normal relayed sender byte is: bounded string capability ID (maximum 96 bytes), `u16` sender-local sequence, and a length-prefixed byte payload (maximum 4096 bytes). Events may use only `CH_RELIABLE` or `CH_STATE`. The server forwards them only to peers that supplied a non-empty UMS inventory, rejects malformed/oversized envelopes, and limits each sender to 60 events per one-second window. This server-side gate is transport hygiene, not a substitute for client-side capability negotiation and authority checks.
