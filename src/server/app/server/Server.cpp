@@ -287,7 +287,8 @@ void Server::OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* data, size
 void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
     // Inventory is metadata only. Keep it small, accept it once per connection, and never
     // interpret mod-provided strings or execute anything received from a peer.
-    if (channel != CH_RELIABLE || p.umsEnabled) return;
+    if (channel != CH_RELIABLE || p.umsAttempted) return;
+    p.umsAttempted = true;  // malformed packets cannot be used to spam server logs
     uint16_t formatVersion = r.U16();
     uint16_t byteCount = r.U16();
     if (!r.Ok() || formatVersion != kModSyncFormatVersion ||
