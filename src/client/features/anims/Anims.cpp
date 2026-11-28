@@ -41,6 +41,10 @@ constexpr uint16_t ANIMATION_IDLE_FLAG = 0x200;  // set by PlayIdleAnimations on
 
 // OP_ACTIVITY: by the names of the animation and its block (anim::BlockKey, NameKey), a player's own files' too (Emotes.cpp)
 enum : uint8_t { OP_PLAY = 1, OP_STOP_IDLE = 2, OP_ACTIVITY = 3, OP_ACTIVITY_END = 4 };
+// The vehicle animation scripts (Open Window, Horn, Handbrake, Gear Change and AFKAnimCar)
+// use this external IFP. Register it on a peer even when its local-player CLEO script has not
+// run yet (the remote player may be the only one driving).
+constexpr uint32_t kDriveModBlockKey = 0xCF701655;  // FNV-1a, lowercase "drivemod"
 
 // groups whose animations are replicated as events (they are not produced by the pad replay)
 constexpr int kReplicatedGroups[] = {ANIM_GROUP_PLAYIDLES};
@@ -283,6 +287,8 @@ public:
             w.a = Activity{};
             if (op == OP_ACTIVITY) {
                 uint32_t block = r.U32();
+                if (block == kDriveModBlockKey && anim::BlockByKey(block) < 0)
+                    Cmd(0x04ED).S("DrIVeMod").Run();  // LOAD_ANIMATION: register the mod's IFP on this client
                 w.a.block = (int16_t)anim::BlockByKey(block);
                 w.a.key = r.U32();
                 w.a.flags = r.U16();
@@ -395,7 +401,8 @@ private:
 
     void SendActivity(CPlayerPed* me) {
         Activity now;
-        bool on = !me->InVehicle() && CurrentActivity(me, now);
+        bool driver = me->InVehicle() && me->Vehicle() && me->Vehicle()->Driver() == me;
+        bool on = (!me->InVehicle() || driver) && CurrentActivity(me, now);
         // the same one again shows up as its time going back (a looped one going back is its next lap)
         bool same = on && now.block == m_sent.block && now.key == m_sent.key && now.held == m_sent.held;
         // a new pace goes out at most four times a second (the gym bike's changes with every tap)
@@ -451,15 +458,19 @@ private:
         for (auto& [id, w] : m_remote) {
             if (w.seq == w.appliedSeq) continue;
             RemotePlayer* rp = Players::Instance().Get(id);
-            // in a script person's place its animations are that one's (Players' FollowAvatar): its owner's wait
-            if (!rp || !rp->ped || rp->mode != RemotePlayer::Mode::OnFoot || !rp->ped->RwObject() || rp->avatar >= 0) continue;
+            // In a script person's place its animations are that one's (Players' FollowAvatar): its owner's wait.
+            // Vehicle animation mods play named tasks on the driver while he remains seated, so replicate those too.
+            bool driving = rp && rp->ped && rp->mode == RemotePlayer::Mode::Driver && rp->ped->InVehicle() &&
+                           rp->ped->Vehicle() && rp->ped->Vehicle()->Driver() == rp->ped;
+            bool onFoot = rp && rp->ped && rp->mode == RemotePlayer::Mode::OnFoot;
+            if (!rp || !rp->ped || (!onFoot && !driving) || !rp->ped->RwObject() || rp->avatar >= 0) continue;
             void* clump = rp->ped->RwObject();
             void* h = nullptr;
             if (w.a.block >= 0 && !(h = anim::Find(w.a.block, w.a.key))) continue;  // its IFP is being loaded
-            if (rp->ped->InVehicle()) {
-                // thrown off its bike or out of its car in its game: the fall plays at its place now, not after the wait
-                // for an exit animation (Players warps it out standing 4 s later)
-                if (!h || !w.a.held) continue;
+            if (rp->ped->InVehicle() && !driving) {
+                // Thrown off its bike or out of its car in its game: the fall plays at its place now, not after the wait
+                // for an exit animation (Players warps it out standing 4 s later). A driver's mod animation must not eject him.
+                if (!onFoot || !h || !w.a.held) continue;
                 const auto& p = rp->state.pos;
                 Cmd(0x0362).I(rp->pedHandle).F(p.x).F(p.y).F(p.z - 1.0f).Run();  // WARP_CHAR_FROM_CAR_TO_COORD (feet)
                 rp->exitTaskMs = NowMs();
@@ -494,7 +505,7 @@ private:
                 }
                 LOGI("Remote player %d activity animation %s/%08X (flags %04X%s)", id, (const char*)anim::Block(w.a.block), w.a.key,
                      w.a.flags, a ? "" : ", not blended");
-            } else if (w.applied && !w.overWalk) {
+            } else if (w.applied && !w.overWalk && !driving) {
                 // its stance back: the player's task starts its walk set again only when its move state changes, and a
                 // ped left with no animation crashes the game (see Peds.cpp). A crouched one keeps its crouch: the idle over
                 // it stood it up after a roll, and the crouch came back 0.4 s later (Players). Not after one laid over its

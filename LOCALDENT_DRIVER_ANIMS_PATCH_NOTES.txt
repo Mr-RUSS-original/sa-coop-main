@@ -1,0 +1,27 @@
+SA-COOP + LocalDent — driver animation replication patch
+
+Base: the v3 source archive supplied in this conversation.
+Changed: src/client/features/anims/Anims.cpp
+
+What this patch does
+- Reuses the existing reliable G_PLAYER_ANIM / OP_ACTIVITY channel.
+- Captures named script animations while the local player is driving, not only on foot.
+- Applies those animations to the remote player's seated driver ped without warping him out of the vehicle.
+- Registers the external DrIVeMod IFP on the receiving client when the remote driver first sends an animation from it; the IFP is then streamed by the existing animation lookup.
+- This covers the driver-body animations used by Horn.cs, handbrake.cs, Gear Change.cs, Open Window.cs, and AFKANIMCAR.cs, provided both clients have the same DrIVeMod.ifp and matching script assets.
+
+Already synchronized by the existing vehicle protocol
+- Horn state/sound: VehicleState::F_HORN.
+- Handbrake state: VehicleState::F_HANDBRAKE.
+- Engine/health/wheels and vehicle destruction remain under the existing vehicle synchronization.
+
+Not included in this patch
+- Open Window's actual rolled-window visual/state is changed by a CLEO+ opcode (0D33) and is not part of VehicleState. This patch synchronizes the driver's wopen/wclose animation only; it does not yet replicate the actual window state.
+- AFKANIMCAR's drink_1..drink_4 render objects are created through CLEO+ render-object opcodes. The animation is replicated, but the held cup/bottle render object is not yet created on the remote client. The modelsAFK assets were not supplied with the scripts.
+
+Requirements
+- Install the same SA-COOP build and the same DrIVeMod.ifp on both clients.
+- The CLEO scripts may remain installed; this patch does not require editing their source.
+
+Validation
+- Source-level patch only. No Windows DLL build or in-game multiplayer test was run in this environment.
