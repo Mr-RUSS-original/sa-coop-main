@@ -75,6 +75,7 @@ bool IsModCompatible(const ModDescriptor& local, const ModDescriptor& remote);
 bool BuildLocalInventory(std::vector<uint8_t>& out);
 bool AcceptPeerInventory(uint8_t peerId, const uint8_t* data, size_t size);
 void SetPeerStatus(uint8_t peerId, PeerStatus status);
+void SetLocalInventoryAvailable(bool available);
 void RemovePeerInventory(uint8_t peerId);
 void ResetSession();
 size_t PeerInventoryCount();
