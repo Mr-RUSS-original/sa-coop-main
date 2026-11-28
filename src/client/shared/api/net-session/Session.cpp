@@ -157,7 +157,11 @@ void Session::HandleService(uint8_t id, Reader& r) {
             m_sharedLife = w.sharedLife;
             m_partnerCheats = w.partnerCheats;
             m_peers.clear();
-            for (auto& p : w.players) m_peers[p.id] = PeerInfo{p.id, p.name, p.isHost, 0};
+            for (auto& p : w.players) {
+                m_peers[p.id] = PeerInfo{p.id, p.name, p.isHost, 0};
+                if (!w.supportsModSync)
+                    modsync::SetPeerStatus(p.id, modsync::PeerStatus::Unsupported);
+            }
             m_state = State::Online;
             {
                 std::vector<uint8_t> inventory;
