@@ -311,6 +311,13 @@ NegotiationReport GetNegotiationReport(size_t expectedPeerCount) {
     return report;
 }
 
+bool IsCapabilityEnabled(const std::string& capabilityKey, size_t expectedPeerCount) {
+    const NegotiationReport report = GetNegotiationReport(expectedPeerCount);
+    return report.state == NegotiationState::Ready &&
+        std::find(report.enabledCapabilities.begin(), report.enabledCapabilities.end(), capabilityKey) !=
+            report.enabledCapabilities.end();
+}
+
 void ResetForTests() {
     std::lock_guard<std::mutex> lock(RegistryMutex());
     Registry().clear();
