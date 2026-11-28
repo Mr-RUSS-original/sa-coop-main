@@ -33,3 +33,5 @@ UMS custom events use relayed game message ID `G_MOD_EVENT = 189` (an unused ID 
 
 
 UMS event capability keys are fully qualified as `mod-id:capability-id`; each side of the key follows the manifest's 96-byte identifier limit (193 bytes total including the separator). Payloads are length-prefixed and limited to 4096 bytes.
+
+The server parses the bounded inventory metadata before marking a peer UMS-enabled. For each event it verifies that the sender declared the capability, that payload size and channel match the declaration, and that Host-authority events originate from the host. ServerValidated authority is rejected until a server-side validator API exists. A recipient receives an event only if its inventory declares the same capability schema, authority, transport, and payload limit.
