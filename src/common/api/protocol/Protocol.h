@@ -28,6 +28,8 @@ enum Channel : uint8_t {
     CH_COUNT = 4,
 };
 
+enum ModSyncPeerStatus : uint8_t { UMS_UNSUPPORTED = 0, UMS_PENDING = 1, UMS_INVENTORY = 2 };
+
 enum MsgId : uint8_t {
     // ---- client -> server ----
     C_HELLO = 1,
@@ -293,6 +295,7 @@ struct Hello {
     std::string password;
     bool wantsHost = false;
     uint32_t exeSize = 0;
+    bool supportsModSync = false;
 
     void Write(Writer& w) const {
         w.U32(protocol);
@@ -301,6 +304,7 @@ struct Hello {
         w.Str(password, 64);
         w.Bool(wantsHost);
         w.U32(exeSize);
+        w.Bool(supportsModSync);
     }
     bool Read(Reader& r) {
         protocol = r.U32();
@@ -309,6 +313,7 @@ struct Hello {
         password = r.Str(64);
         wantsHost = r.Bool();
         exeSize = r.U32();
+        supportsModSync = r.Remaining() ? r.Bool() : false;
         return r.Ok();
     }
 };
