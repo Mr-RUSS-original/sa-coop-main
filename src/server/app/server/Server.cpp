@@ -95,6 +95,27 @@ void Server::Run() {
         if (NowMs() - m_lastPings > 2000) {
             m_lastPings = NowMs();
             SendPings();
+            // A client that advertises UMS but never completes its inventory exchange must
+            // not hold every participant at the negotiation barrier indefinitely.
+            for (auto& pending : m_players) {
+                if (!pending.used || !pending.joined || !pending.umsSupported ||
+                    pending.umsAttempted || !pending.umsConnectTime ||
+                    NowMs() - pending.umsConnectTime < 10000) continue;
+                pending.umsAttempted = true;
+                pending.umsInventoryUnavailable = true;
+                LOGW("UMS inventory handshake timed out for %s; treating peer as unsupported",
+                     pending.name.c_str());
+                for (auto& recipient : m_players) {
+                    if (!recipient.used || !recipient.joined || !recipient.umsSupported ||
+                        &recipient == &pending || !recipient.peer) continue;
+                    Writer status(S_MOD_SYNC);
+                    status.U8(pending.id);
+                    status.U8(UMS_UNSUPPORTED);
+                    status.U16(kModSyncFormatVersion);
+                    status.U16(0);
+                    net::Send(recipient.peer, CH_RELIABLE, status);
+                }
+            }
             // drop peers that never sent HELLO
             for (auto& p : m_players)
                 if (p.used && !p.joined && NowMs() - p.connectTime > 10000)
@@ -289,6 +310,7 @@ void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
     // interpret mod-provided strings or execute anything received from a peer.
     if (!p.umsSupported || channel != CH_RELIABLE || p.umsAttempted) return;
     p.umsAttempted = true;  // malformed packets cannot be used to spam server logs
+    p.umsConnectTime = 0;
     uint16_t formatVersion = r.U16();
     uint16_t byteCount = r.U16();
     if (!r.Ok() || formatVersion != kModSyncFormatVersion ||
@@ -407,6 +429,7 @@ void Server::Join(Player& p, const Hello& h, const std::string& name) {
     p.name = name;
     p.joined = true;
     p.umsSupported = h.supportsModSync;
+    p.umsConnectTime = p.umsSupported ? NowMs() : 0;
     bool hostExists = false;
     for (auto& o : m_players)
         if (o.joined && o.isHost && &o != &p) hostExists = true;
