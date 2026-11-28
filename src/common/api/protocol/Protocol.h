@@ -17,6 +17,8 @@ constexpr int kMaxPlayers = 4;  // the host chooses 2 to 4 creating the game (th
 constexpr uint8_t kServerId = 255;
 constexpr size_t kMaxChatLen = 160;
 constexpr size_t kWorldChunk = 16 * 1024;
+constexpr uint16_t kModSyncFormatVersion = 1;
+constexpr size_t kMaxModSyncInventoryBytes = 8 * 1024;
 
 enum Channel : uint8_t {
     CH_RELIABLE = 0,  // ordered, reliable: events
