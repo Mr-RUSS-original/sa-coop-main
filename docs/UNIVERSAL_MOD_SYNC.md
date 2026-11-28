@@ -200,3 +200,5 @@ This now includes a client-side negotiation report: it waits for the expected nu
 - Malformed, oversized, stale or unauthorized events are rejected without crashing or mutating game state.
 - Late join/resync restores the current state without replaying unsafe historical actions.
 - Existing unmodified SA:COOP sessions continue to work unchanged.
+
+- UMS handshake timeout: if a client advertises UMS but does not submit its inventory within 10 seconds, the server marks it unsupported and informs UMS-aware peers. This prevents a stalled connection from holding negotiation in `Pending` forever.
