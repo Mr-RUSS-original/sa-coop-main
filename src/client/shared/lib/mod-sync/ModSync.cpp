@@ -120,7 +120,7 @@ bool BuildLocalInventory(std::vector<uint8_t>& out) {
 }
 
 bool AcceptPeerInventory(uint8_t peerId, const uint8_t* data, size_t size) {
-    if ((!data && size) || size > proto::kMaxModSyncInventoryBytes) return false;
+    if (!data || size == 0 || size > proto::kMaxModSyncInventoryBytes) return false;
     Reader r(data, size);
     uint8_t modCount = r.U8();
     if (!r.Ok() || modCount > kMaxMods) return false;
