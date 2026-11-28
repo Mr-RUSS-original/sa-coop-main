@@ -26,6 +26,7 @@ void SetEventHandler(const std::string& capabilityKey, EventHandler handler) {
 
 bool SendEvent(const std::string& capabilityKey, const std::vector<uint8_t>& payload,
                Transport transport) {
+    if (transport != Transport::Reliable && transport != Transport::State) return false;
     const uint8_t channel = transport == Transport::Reliable ? proto::CH_RELIABLE : proto::CH_STATE;
     return coop::Net().SendModEvent(capabilityKey, payload, channel);
 }
