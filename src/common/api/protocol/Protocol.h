@@ -334,6 +334,7 @@ struct Welcome {
     bool partnerTeleport = true;  // the partners may use /tp and /tphere (the host's choice too)
     bool sharedLife = false;      // a partner's death fails the host's story mission (the host's choice too)
     bool partnerCheats = true;    // the partners' cheat codes work (the host's choice too; 0.3.3's servers send none)
+    bool supportsModSync = false;
     std::vector<PlayerEntry> players;  // already connected players (excluding you)
 
     void Write(Writer& w) const {
@@ -353,6 +354,7 @@ struct Welcome {
         w.Bool(partnerTeleport);
         w.Bool(sharedLife);
         w.Bool(partnerCheats);
+        w.Bool(supportsModSync);
     }
     bool Read(Reader& r) {
         yourId = r.U8();
@@ -374,6 +376,7 @@ struct Welcome {
         partnerTeleport = r.Bool();
         sharedLife = r.Bool();
         partnerCheats = r.Remaining() ? r.Bool() : true;
+        supportsModSync = r.Remaining() ? r.Bool() : false;
         return r.Ok();
     }
 };
