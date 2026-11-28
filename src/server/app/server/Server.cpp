@@ -287,7 +287,7 @@ void Server::OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* data, size
 void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
     // Inventory is metadata only. Keep it small, accept it once per connection, and never
     // interpret mod-provided strings or execute anything received from a peer.
-    if (channel != CH_RELIABLE || p.umsAttempted) return;
+    if (!p.umsSupported || channel != CH_RELIABLE || p.umsAttempted) return;
     p.umsAttempted = true;  // malformed packets cannot be used to spam server logs
     uint16_t formatVersion = r.U16();
     uint16_t byteCount = r.U16();
@@ -298,32 +298,43 @@ void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
     }
 
     std::vector<uint8_t> inventory(byteCount);
-    if (byteCount) r.Raw(inventory.data(), byteCount);
+    r.Raw(inventory.data(), byteCount);
     if (!r.Ok() || r.Remaining() != 0) return;
 
     p.umsEnabled = true;
     p.umsFormatVersion = formatVersion;
     p.umsInventory = std::move(inventory);
 
-    auto sendInventory = [](Player& to, const Player& from) {
-        if (!to.peer || !to.umsEnabled || !from.umsEnabled) return;
+    auto sendStatus = [](Player& to, const Player& from, uint8_t status) {
+        if (!to.peer || !to.umsSupported) return;
         Writer w(S_MOD_SYNC);
         w.U8(from.id);
+        w.U8(status);
+        w.U16(kModSyncFormatVersion);
+        w.U16(0);
+        net::Send(to.peer, CH_RELIABLE, w);
+    };
+    auto sendInventory = [](Player& to, const Player& from) {
+        if (!to.peer || !to.umsSupported || !from.umsEnabled) return;
+        Writer w(S_MOD_SYNC);
+        w.U8(from.id);
+        w.U8(UMS_INVENTORY);
         w.U16(from.umsFormatVersion);
         w.U16((uint16_t)from.umsInventory.size());
-        if (!from.umsInventory.empty())
-            w.Raw(from.umsInventory.data(), from.umsInventory.size());
+        w.Raw(from.umsInventory.data(), from.umsInventory.size());
         net::Send(to.peer, CH_RELIABLE, w);
     };
 
-    // The newcomer receives the inventories already registered by UMS-aware peers.
-    for (auto& other : m_players)
-        if (&other != &p && other.joined && other.umsEnabled) sendInventory(p, other);
+    // Tell the newcomer the current state of every existing peer.
+    for (auto& other : m_players) {
+        if (&other == &p || !other.joined) continue;
+        if (other.umsEnabled) sendInventory(p, other);
+        else sendStatus(p, other, other.umsSupported ? UMS_PENDING : UMS_UNSUPPORTED);
+    }
 
-    // Existing UMS-aware peers learn this player's inventory. Legacy peers never receive
-    // the new service message and continue their session unchanged.
+    // Existing UMS clients learn this inventory. Legacy peers are never sent UMS messages.
     for (auto& other : m_players)
-        if (&other != &p && other.joined && other.umsEnabled) sendInventory(other, p);
+        if (&other != &p && other.joined && other.umsSupported) sendInventory(other, p);
 
     LOGI("UMS inventory accepted from %s (%u bytes)", p.name.c_str(), (unsigned)p.umsInventory.size());
 }
@@ -385,6 +396,7 @@ void Server::HandleHello(Player& p, Reader& r) {
 void Server::Join(Player& p, const Hello& h, const std::string& name) {
     p.name = name;
     p.joined = true;
+    p.umsSupported = h.supportsModSync;
     bool hostExists = false;
     for (auto& o : m_players)
         if (o.joined && o.isHost && &o != &p) hostExists = true;
@@ -420,6 +432,33 @@ void Server::Join(Player& p, const Hello& h, const std::string& name) {
     j.Str(p.name, 64);
     j.Bool(p.isHost);
     Broadcast(CH_RELIABLE, j, p.id);
+
+    // Existing UMS peers learn whether the newcomer supports UMS or is a legacy client.
+    for (auto& other : m_players) {
+        if (&other == &p || !other.joined || !other.umsSupported || !other.peer) continue;
+        Writer status(S_MOD_SYNC);
+        status.U8(p.id);
+        status.U8(p.umsSupported ? UMS_PENDING : UMS_UNSUPPORTED);
+        status.U16(kModSyncFormatVersion);
+        status.U16(0);
+        net::Send(other.peer, CH_RELIABLE, status);
+    }
+
+    // A UMS-capable newcomer receives the initial status of every already joined peer.
+    if (p.umsSupported) {
+        for (auto& other : m_players) {
+            if (&other == &p || !other.joined) continue;
+            Writer status(S_MOD_SYNC);
+            status.U8(other.id);
+            status.U8(other.umsEnabled ? UMS_INVENTORY :
+                      other.umsSupported ? UMS_PENDING : UMS_UNSUPPORTED);
+            status.U16(other.umsEnabled ? other.umsFormatVersion : kModSyncFormatVersion);
+            status.U16(other.umsEnabled ? (uint16_t)other.umsInventory.size() : 0);
+            if (other.umsEnabled && !other.umsInventory.empty())
+                status.Raw(other.umsInventory.data(), other.umsInventory.size());
+            net::Send(p.peer, CH_RELIABLE, status);
+        }
+    }
 
     SendProfile(p);
     SendInvite(&p);
