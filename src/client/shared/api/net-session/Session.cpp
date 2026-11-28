@@ -82,7 +82,7 @@ void Session::Update() {
         m_umsSupported = modsync::BuildLocalInventory(m_umsInventory) &&
                          m_umsInventory.size() <= kMaxModSyncInventoryBytes;
         modsync::SetLocalInventoryAvailable(m_umsSupported);
-        h.supportsModSync = m_umsSupported;
+        h.supportsModSync = true;
         Writer w(C_HELLO);
         h.Write(w);
         m_net.Send(CH_RELIABLE, w);
@@ -171,16 +171,18 @@ void Session::HandleService(uint8_t id, Reader& r) {
                     modsync::SetPeerStatus(p.id, modsync::PeerStatus::Unsupported);
             }
             m_state = State::Online;
-            if (w.supportsModSync && m_umsSupported) {
+            if (w.supportsModSync) {
                 Writer ums(C_MOD_SYNC);
                 ums.U16(kModSyncFormatVersion);
-                ums.U16((uint16_t)m_umsInventory.size());
-                if (!m_umsInventory.empty()) ums.Raw(m_umsInventory.data(), m_umsInventory.size());
+                ums.U16(m_umsSupported ? (uint16_t)m_umsInventory.size() : 0);
+                if (m_umsSupported && !m_umsInventory.empty())
+                    ums.Raw(m_umsInventory.data(), m_umsInventory.size());
                 Send(CH_RELIABLE, ums);
-                LOGI("UMS inventory sent (%u bytes)", (unsigned)m_umsInventory.size());
-            } else if (!m_umsSupported) {
-                LOGW("UMS local inventory exceeds the %u-byte limit; this client is advertised as legacy",
-                     (unsigned)kMaxModSyncInventoryBytes);
+                if (m_umsSupported)
+                    LOGI("UMS inventory sent (%u bytes)", (unsigned)m_umsInventory.size());
+                else
+                    LOGW("UMS local inventory exceeds the %u-byte limit; peer marked unsupported",
+                         (unsigned)kMaxModSyncInventoryBytes);
             } else {
                 LOGI("UMS: server does not support inventory exchange; peers treated as legacy");
             }
