@@ -213,3 +213,6 @@ This now includes a client-side negotiation report: it waits for the expected nu
 
 
 The client SDK event entry points are exposed on `Session`: `SendModEvent(key, payload, channel)` and `SetModEventHandler(key, callback)`. Keys are fully qualified as `mod-id:capability-id`. Sending and dispatch require the capability to be negotiated as enabled. `Host` authority is enforced by clients (only the host may send; receivers accept only the host); `ServerValidated` events are deliberately rejected because no server-side validator contract exists yet. The server currently applies transport-level bounds/rate limits and UMS-peer routing, but does not parse inventories to authorize capability IDs.
+
+
+Server-side capability enforcement is now part of the relay path: inventories are structurally validated and reduced to a capability allow-list; event sends must match the sender's declaration and declared transport/size; Host-authority events must come from the host; ServerValidated remains denied; recipients must advertise matching capability wire metadata. This is still not an application-level validator for arbitrary gameplay payload semantics.
