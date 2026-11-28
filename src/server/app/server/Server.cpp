@@ -294,12 +294,17 @@ void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
     if (!r.Ok() || formatVersion != kModSyncFormatVersion ||
         byteCount == 0 || byteCount > kMaxModSyncInventoryBytes || byteCount != r.Remaining()) {
         LOGW("UMS inventory rejected from %s (invalid header or size)", p.name.c_str());
+        enet_peer_disconnect_later(p.peer, 0);
         return;
     }
 
     std::vector<uint8_t> inventory(byteCount);
     r.Raw(inventory.data(), byteCount);
-    if (!r.Ok() || r.Remaining() != 0) return;
+    if (!r.Ok() || r.Remaining() != 0) {
+        LOGW("UMS inventory rejected from %s (truncated payload)", p.name.c_str());
+        enet_peer_disconnect_later(p.peer, 0);
+        return;
+    }
 
     p.umsEnabled = true;
     p.umsFormatVersion = formatVersion;
