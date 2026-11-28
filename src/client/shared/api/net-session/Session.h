@@ -89,6 +89,8 @@ private:
     std::map<uint8_t, PeerInfo> m_peers;
     Handler m_handlers[256] = {};
     std::vector<NetClient::Packet> m_inbox;
+    std::vector<uint8_t> m_umsInventory;
+    bool m_umsSupported = false;
     // world download
     std::vector<uint8_t> m_world;
     uint32_t m_worldExpected = 0, m_worldRecv = 0, m_worldCrc = 0;
