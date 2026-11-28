@@ -68,10 +68,13 @@ bool Session::SendModEvent(const std::string& capabilityKey, const std::vector<u
     if (!Online() || (channel != CH_RELIABLE && channel != CH_STATE) || capabilityKey.size() < 3 ||
         capabilityKey.size() > modsync::kMaxCapabilityKeyBytes || payload.empty() || payload.size() > modsync::kMaxPayloadBytes ||
         !modsync::IsCapabilityEnabled(capabilityKey, m_peers.size())) return false;
-    modsync::Authority authority;
-    if (!modsync::GetCapabilityAuthority(capabilityKey, authority) ||
-        (authority == modsync::Authority::Host && !IsHost()) ||
-        authority == modsync::Authority::ServerValidated) return false;
+    modsync::Capability policy;
+    if (!modsync::GetCapabilityPolicy(capabilityKey, policy) ||
+        payload.size() > policy.maxPayloadBytes ||
+        (channel == CH_RELIABLE ? policy.transport != modsync::Transport::Reliable
+                                : policy.transport != modsync::Transport::State) ||
+        (policy.authority == modsync::Authority::Host && !IsHost()) ||
+        policy.authority == modsync::Authority::ServerValidated) return false;
     Writer w(G_MOD_EVENT);
     w.Str(capabilityKey, modsync::kMaxCapabilityKeyBytes);
     w.U16(++m_modEventSequence);
@@ -130,10 +133,13 @@ void Session::Update() {
                 if (r.Ok() && r.Remaining() == 0 && !payload.empty() &&
                     modsync::IsCapabilityEnabled(capability, m_peers.size()) &&
                     handler != m_modEventHandlers.end()) {
-                    modsync::Authority authority;
-                    if (modsync::GetCapabilityAuthority(capability, authority) &&
-                        (authority != modsync::Authority::Host || from == m_hostId) &&
-                        authority != modsync::Authority::ServerValidated)
+                    modsync::Capability policy;
+                    if (modsync::GetCapabilityPolicy(capability, policy) &&
+                        payload.size() <= policy.maxPayloadBytes &&
+                        (policy.transport == modsync::Transport::Reliable ||
+                         policy.transport == modsync::Transport::State) &&
+                        (policy.authority != modsync::Authority::Host || from == m_hostId) &&
+                        policy.authority != modsync::Authority::ServerValidated)
                         handler->second(from, payload);
                 }
             } else if (m_handlers[id]) m_handlers[id](from, r);
