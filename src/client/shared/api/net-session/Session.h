@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -92,6 +93,7 @@ private:
     std::map<uint8_t, PeerInfo> m_peers;
     Handler m_handlers[256] = {};
     std::map<std::string, ModEventHandler> m_modEventHandlers;
+    std::map<std::pair<uint8_t, std::string>, uint16_t> m_lastModEventSequence;
     uint16_t m_modEventSequence = 0;
     std::vector<NetClient::Packet> m_inbox;
     std::vector<uint8_t> m_umsInventory;
