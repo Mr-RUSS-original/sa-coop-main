@@ -210,3 +210,6 @@ This now includes a client-side negotiation report: it waits for the expected nu
 - Added a bounded event envelope (capability ID, sequence, payload), reliable/state channel restriction, and a 60-events/second sender limit.
 - Server forwards custom events only to peers with a completed non-empty UMS inventory; legacy and inventory-unavailable peers are excluded.
 - This is transport plumbing only: the server treats capability IDs as opaque and does not authorize them against inventory metadata. SDK send/receive helpers and client-side negotiated-capability/authority enforcement remain the next implementation step; mods must not treat server forwarding as permission to execute an event.
+
+
+The client SDK event entry points are exposed on `Session`: `SendModEvent(key, payload, channel)` and `SetModEventHandler(key, callback)`. Keys are fully qualified as `mod-id:capability-id`. Sending and dispatch require the capability to be negotiated as enabled. `Host` authority is enforced by clients (only the host may send; receivers accept only the host); `ServerValidated` events are deliberately rejected because no server-side validator contract exists yet. The server currently applies transport-level bounds/rate limits and UMS-peer routing, but does not parse inventories to authorize capability IDs.
