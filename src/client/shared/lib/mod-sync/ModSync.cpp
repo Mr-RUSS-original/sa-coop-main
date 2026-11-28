@@ -314,6 +314,7 @@ void ResetForTests() {
     std::lock_guard<std::mutex> lock(RegistryMutex());
     Registry().clear();
     PeerRegistry().clear();
+    LocalInventoryAvailable() = true;
 }
 
 }  // namespace coop::modsync
