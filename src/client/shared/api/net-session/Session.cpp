@@ -81,7 +81,7 @@ bool Session::SendModEvent(const std::string& capabilityKey, const std::vector<u
 }
 
 void Session::SetModEventHandler(const std::string& capabilityKey, ModEventHandler handler) {
-    if (capabilityKey.size() < 3 || capabilityKey.size() > 96) return;
+    if (capabilityKey.size() < 5 || capabilityKey.size() > modsync::kMaxCapabilityKeyBytes) return;
     if (handler) m_modEventHandlers[capabilityKey] = std::move(handler);
     else m_modEventHandlers.erase(capabilityKey);
 }
