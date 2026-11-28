@@ -301,18 +301,35 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
     // CVehicle::SetRemap reads the model's four paintjobs at that index, unchecked
     if (nv.look.paintjob >= 0 && nv.look.paintjob < 4 && pj != nv.look.paintjob)
         Cmd(0x06ED).I(h).I(nv.look.paintjob).Run();  // GIVE_VEHICLE_PAINTJOB
-    // Keep the owner's mechanical damage in sync without rebuilding the mirror's body mesh.
-    // CDamageManager bytes 0..4 are engine + four wheel states; bytes 5..19 describe
-    // doors, lights and body panels. Rebuilding all 20 bytes with ApplyDamage() resets
-    // the local mesh and fights client-side deformation plugins such as LocalDent.
-    // The mirror remains collision-proof; HP, engine state and authoritative wrecking
-    // continue to arrive through VehicleState in ApplyMirror().
+    // Mechanical state (engine + four wheels) is copied directly so it follows the
+    // owner without invoking GTA's body rebuild. Discrete body-part states (bonnet,
+    // boot, doors, lights and panels) are different: changing their DamageManager
+    // bytes alone does not detach/hide the actual components. Rebuild those only when
+    // the owner's body-part state changes, rather than every status update. LocalDent
+    // can therefore keep deforming the mirror between discrete part-state changes.
+    // A body rebuild may reset some plugin deformation; avoiding that entirely would
+    // require LocalDent source/API support, which is not available (ASI only).
     if (HasDamageManager(v)) {
         uint8_t* dm = (uint8_t*)v + kDamageManager + 4;
-        constexpr size_t kSyncedMechanicalDamage = 5;  // engine + four wheels
-        if (nv.damageOn != v || memcmp(dm, nv.look.damage, kSyncedMechanicalDamage))
-            memcpy(dm, nv.look.damage, kSyncedMechanicalDamage);
-        memcpy(nv.damageShown, nv.look.damage, kSyncedMechanicalDamage);
+        constexpr size_t kMechanicalDamageSize = 5;  // engine + four wheels
+        constexpr size_t kBodyDamageOffset = kMechanicalDamageSize;
+        const bool firstApply = nv.damageOn != v;
+        const bool bodyChanged = firstApply ||
+            memcmp(nv.damageShown + kBodyDamageOffset,
+                   nv.look.damage + kBodyDamageOffset,
+                   sizeof(nv.damageShown) - kBodyDamageOffset) != 0;
+
+        // Keep the owner-authoritative engine and wheel states current every update.
+        if (firstApply || memcmp(dm, nv.look.damage, kMechanicalDamageSize) != 0)
+            memcpy(dm, nv.look.damage, kMechanicalDamageSize);
+
+        // ApplyDamage performs the game's component rebuild (doors/bonnet/boot/lights/
+        // panels). Run it only on a real body-state transition, not for wheel/engine
+        // changes or every incoming G_VEH_STATUS packet.
+        if (bodyChanged)
+            ApplyDamage(v, nv.look.damage);
+
+        memcpy(nv.damageShown, nv.look.damage, sizeof(nv.damageShown));
         nv.damageOn = v;
     }
     // Bikes have no automobile CDamageManager: keep their two tyre states networked.

@@ -1,36 +1,40 @@
-SA-COOP LocalDent compatibility patch v2
+SA-COOP + LocalDent compatibility patch v3
 
 Changes
 -------
 1. Vehicles.cpp / ApplyMirror:
-   - Removed the per-frame PF_COLLISION_PROOF assignment for mirror vehicles.
-   - Mirror vehicles remain physically collidable so LocalDent can observe local impacts.
-   - Existing collision-proof flags set by the game/scripts are not forcibly cleared.
+   - Mirror vehicles are not forced to PF_COLLISION_PROOF, so local collision-driven
+     deformation can run.
 
 2. features/damage/Damage.cpp:
-   - HookCarDamage and HookBikeDamage still run RammedPoliceCopy for the police-ramming
-     wanted-level behavior, then skip the original GTA VehicleDamage routine for mirror cars/bikes.
-   - This prevents local collision/weapon damage from independently changing a mirror's
-     mechanical damage or causing a local-only wreck. The owner remains authoritative.
+   - HookCarDamage and HookBikeDamage suppress GTA's local VehicleDamage routine for
+     mirror vehicles. Their mechanical damage, health and wreck state remain owned by
+     the network vehicle owner.
 
-3. Existing v1 ApplyLook change is retained:
-   - Automobile CDamageManager bytes 0..4 (engine + four wheel states) are copied from the
-     owner's G_VEH_STATUS state without rebuilding the local body mesh.
-   - Body panel/door/light damage bytes 5..19 are not applied to mirrors.
-   - Bike tyre bytes remain copied from the owner.
-   - VehicleState health, engine flag and F_WRECKED handling remain unchanged.
+3. Vehicles.cpp / ApplyLook:
+   - CDamageManager bytes 0..4 (engine + four wheels) continue to be copied directly
+     from the owner.
+   - CDamageManager bytes 5..19 (bonnet, boot, doors, lights and body panels) are now
+     detected separately. When those states change on the owner, ApplyDamage() runs
+     once to rebuild the mirror's visible components. They are no longer permanently
+     omitted from the mirror.
+   - The full body rebuild is not run for ordinary engine/wheel updates or every packet.
+   - Bike tyre states remain synchronized separately.
 
-Important
----------
-This is a source patch, not a compiled DLL. It has not been built or runtime-tested.
-The design assumes LocalDent obtains impact data from the physical collision response rather
-than relying on the original CAutomobile/CBike::VehicleDamage routine. If LocalDent hooks
-VehicleDamage itself, the skip in these hooks may need to call the plugin-compatible path
-instead; the ASI has no source, so that cannot be confirmed from its INI.
+Important limitation
+-------------------
+ApplyDamage() uses GTA's Fix/SetupDamageAfterLoad component rebuild. That is how the game
+actually detaches/hides damaged parts; copying bytes 5..19 alone does not update the
+visible components. A discrete body-part transition can consequently reset some LocalDent
+mesh deformation on that mirror. Keeping both arbitrary LocalDent vertex deformation and
+fully synchronized detachable parts perfectly independent would require LocalDent source
+code or a supported plugin API; only the ASI and INI were supplied. This patch minimizes
+rebuilds to actual body-part state changes, but has not been compiled or runtime-tested.
 
 Test in two-player co-op:
-- Mirror car deforms locally on each client after local impacts.
-- Engine/tyre states follow the owner and converge on both clients.
-- Local collisions do not independently lower mirror HP or wreck it.
-- Owner wrecking the vehicle propagates through F_WRECKED to both clients.
-- Test bikes separately because their damage routine also handles rider knock-off.
+- LocalDent dents remain local during ordinary collisions.
+- Hood/bonnet, boot, doors, lights and panels visibly change on the mirror when the owner
+  damages them.
+- HP, engine and wheel/tyre states converge on both clients.
+- A mirror's local collision cannot independently wreck it; owner wrecking propagates.
+- Test bikes separately.
