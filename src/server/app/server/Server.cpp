@@ -291,7 +291,7 @@ void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
     uint16_t formatVersion = r.U16();
     uint16_t byteCount = r.U16();
     if (!r.Ok() || formatVersion != kModSyncFormatVersion ||
-        byteCount > kMaxModSyncInventoryBytes || byteCount != r.Remaining()) {
+        byteCount == 0 || byteCount > kMaxModSyncInventoryBytes || byteCount != r.Remaining()) {
         LOGW("UMS inventory rejected from %s (invalid header or size)", p.name.c_str());
         return;
     }
