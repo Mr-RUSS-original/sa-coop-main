@@ -106,8 +106,14 @@ bool EntityRegistry::ApplySnapshot(uint8_t senderId, const uint8_t* data, size_t
         if (!r.Ok() || entityId == 0 || generation == 0) return false;
         const Key key{senderId, entityId};
         if (!replacement.emplace(key, generation).second) return false;
+        auto live = m_live.find(key);
         auto last = m_lastGeneration.find(key);
-        if (last != m_lastGeneration.end() && generation < last->second) return false;
+        if (live != m_live.end()) {
+            if (generation < live->second) return false;
+        } else if (last != m_lastGeneration.end() && generation <= last->second) {
+            // A snapshot must not resurrect an entity retired after that generation.
+            return false;
+        }
         generations.emplace(key, generation);
     }
     if (!r.Ok() || r.Remaining() != 0) return false;
