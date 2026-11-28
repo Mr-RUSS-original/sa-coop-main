@@ -27,6 +27,7 @@
 #include "shared/config/Config.h"
 #include "shared/game/Game.h"
 #include "shared/lib/memory/Memory.h"
+#include "shared/lib/mod-sync/ModSync.h"
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/input/Input.h"
 #include "shared/ui/renderer/Renderer.h"
@@ -812,6 +813,8 @@ void Init(void* hModule) {
     mem::HookFn(0x53C550, &HookShutDownForRestart, &g_origShutDownForRestart, "CGame::ShutDownForRestart");
     mem::HookFn(0x53C680, &HookInitialiseWhenRestarting, &g_origInitWhenRestarting, "CGame::InitialiseWhenRestarting");
     mem::HookFn(0x53BB80, &HookShutdownRenderWare, &g_origShutdownRenderWare, "CGame::ShutdownRenderWare");  // RwTerminate only
+
+    modsync::RegisterCoreModule();
 
     for (auto* m : Modules()) {
         LOGI("Module: %s", m->Name());
