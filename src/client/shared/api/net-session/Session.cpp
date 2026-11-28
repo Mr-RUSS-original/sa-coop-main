@@ -68,6 +68,10 @@ bool Session::SendModEvent(const std::string& capabilityKey, const std::vector<u
     if (!Online() || (channel != CH_RELIABLE && channel != CH_STATE) || capabilityKey.size() < 3 ||
         capabilityKey.size() > 96 || payload.empty() || payload.size() > modsync::kMaxPayloadBytes ||
         !modsync::IsCapabilityEnabled(capabilityKey, m_peers.size())) return false;
+    modsync::Authority authority;
+    if (!modsync::GetCapabilityAuthority(capabilityKey, authority) ||
+        (authority == modsync::Authority::Host && !IsHost()) ||
+        authority == modsync::Authority::ServerValidated) return false;
     Writer w(G_MOD_EVENT);
     w.Str(capabilityKey, 96);
     w.U16(++m_modEventSequence);
