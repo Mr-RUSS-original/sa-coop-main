@@ -202,3 +202,11 @@ This now includes a client-side negotiation report: it waits for the expected nu
 - Existing unmodified SA:COOP sessions continue to work unchanged.
 
 - UMS handshake timeout: if a client advertises UMS but does not submit its inventory within 10 seconds, the server marks it unsupported and informs UMS-aware peers. This prevents a stalled connection from holding negotiation in `Pending` forever.
+
+
+### UMS event relay (initial transport slice)
+
+- Reserved currently unused relayed message ID 189 for `G_MOD_EVENT`.
+- Added a bounded event envelope (capability ID, sequence, payload), reliable/state channel restriction, and a 60-events/second sender limit.
+- Server forwards custom events only to peers with a completed non-empty UMS inventory; legacy and inventory-unavailable peers are excluded.
+- This is transport plumbing only: the server treats capability IDs as opaque and does not authorize them against inventory metadata. SDK send/receive helpers and client-side negotiated-capability/authority enforcement remain the next implementation step; mods must not treat server forwarding as permission to execute an event.
