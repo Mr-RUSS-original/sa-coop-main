@@ -49,6 +49,9 @@ struct Player {
     uint32_t uploadCrc = 0;
     std::string uploadLabel;
     uint64_t sentBytes = 0;  // what went to it since the last traffic line of the log (relayed, the world)
+    bool umsEnabled = false;
+    uint16_t umsFormatVersion = 0;
+    std::vector<uint8_t> umsInventory;
 };
 
 class Server {
@@ -67,6 +70,7 @@ private:
     void OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* data, size_t size, uint32_t flags);
 
     void HandleHello(Player& p, Reader& r);
+    void HandleModSync(Player& p, Reader& r, uint8_t channel);
     void Join(Player& p, const proto::Hello& h, const std::string& name);  // the hello passed: in the game
     void HandleChat(Player& p, const std::string& text);
     void HandleCommand(Player* p, const std::string& text);  // p == nullptr for the console
