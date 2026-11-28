@@ -33,6 +33,9 @@ struct Config {
 };
 
 struct UMSCapabilityInfo {
+    std::string modVersion;
+    std::string contentHash;
+    uint16_t apiVersion = 0;
     uint16_t schemaVersion = 0;
     uint8_t authority = 0;
     uint8_t transport = 0;
