@@ -45,7 +45,7 @@ static bool ParseUmsCapabilities(const std::vector<uint8_t>& inventory,
         const std::string contentHash = r.Str(128);
         const uint8_t sessionRequired = r.U8();
         const uint8_t capCount = r.U8();
-        if (!r.Ok() || !ValidUmsId(modId) || name.empty() || version.empty() || apiVersion == 0 ||
+        if (!r.Ok() || !ValidUmsId(modId) || version.empty() || apiVersion == 0 ||
             sessionRequired > 1 || capCount == 0 || capCount > 64) return false;
         for (const std::string& old : modIds) if (old == modId) return false;
         modIds.push_back(modId);
