@@ -32,6 +32,13 @@ struct Config {
     std::string turn;        // optional TURN relay for friends behind any NAT (see TurnRelay)
 };
 
+struct UMSCapabilityInfo {
+    uint16_t schemaVersion = 0;
+    uint8_t authority = 0;
+    uint8_t transport = 0;
+    uint16_t maxPayloadBytes = 0;
+};
+
 struct Player {
     bool used = false;
     bool joined = false;  // completed the handshake
@@ -56,6 +63,7 @@ struct Player {
     uint64_t umsConnectTime = 0;
     uint16_t umsFormatVersion = 0;
     std::vector<uint8_t> umsInventory;
+    std::map<std::string, UMSCapabilityInfo> umsCapabilities;
     uint32_t umsEventWindow = 0;
     uint16_t umsEventCount = 0;
 };
