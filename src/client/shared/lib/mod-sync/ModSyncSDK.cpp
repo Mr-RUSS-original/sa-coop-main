@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "common/api/protocol/Protocol.h"
+#include "common/lib/util/Util.h"
 #include "shared/api/net-session/Session.h"
 
 namespace coop::modsync::sdk {
@@ -108,11 +109,19 @@ void NotifyPeerResync(uint8_t peerId) {
 }
 
 void ProcessPendingSnapshots() {
-    if (!coop::Net().Online()) return;
-    for (auto it = PendingSnapshots().begin(); it != PendingSnapshots().end();) {
-        if (!IsEnabled(it->first)) { ++it; continue; }
-        if (SendEvent(it->first, it->second, Transport::Reliable)) it = PendingSnapshots().erase(it);
-        else ++it;
+    if (!coop::Net().Online() || PendingSnapshots().empty()) return;
+    // The server allows 60 UMS events per sender per second. Pace recovery below that
+    // limit rather than bursting every registered capability on a single frame.
+    static uint64_t lastSnapshotSendMs = 0;
+    const uint64_t now = NowMs();
+    if (lastSnapshotSendMs && now - lastSnapshotSendMs < 20) return;
+    for (auto it = PendingSnapshots().begin(); it != PendingSnapshots().end(); ++it) {
+        if (!IsEnabled(it->first)) continue;
+        if (SendEvent(it->first, it->second, Transport::Reliable)) {
+            PendingSnapshots().erase(it);
+            lastSnapshotSendMs = now;
+        }
+        return;  // at most one snapshot per pacing interval
     }
 }
 
