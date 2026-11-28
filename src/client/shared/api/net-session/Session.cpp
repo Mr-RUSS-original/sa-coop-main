@@ -75,6 +75,7 @@ void Session::Update() {
         h.password = m_password;
         h.wantsHost = m_wantsHost;
         h.exeSize = kSupportedExeSize;
+        h.supportsModSync = true;
         Writer w(C_HELLO);
         h.Write(w);
         m_net.Send(CH_RELIABLE, w);
@@ -253,18 +254,29 @@ void Session::HandleService(uint8_t id, Reader& r) {
         }
         case S_MOD_SYNC: {
             uint8_t from = r.U8();
+            uint8_t status = r.U8();
             uint16_t formatVersion = r.U16();
             uint16_t byteCount = r.U16();
-            if (!r.Ok() || formatVersion != kModSyncFormatVersion ||
-                byteCount > kMaxModSyncInventoryBytes || byteCount != r.Remaining() ||
+            if (!r.Ok() || status > UMS_INVENTORY || formatVersion != kModSyncFormatVersion ||
                 from == m_myId || !m_peers.count(from)) break;
+
+            if (status == UMS_PENDING || status == UMS_UNSUPPORTED) {
+                if (byteCount != 0 || r.Remaining() != 0) break;
+                modsync::SetPeerStatus(from, status == UMS_PENDING
+                    ? modsync::PeerStatus::Pending : modsync::PeerStatus::Unsupported);
+                LOGI("UMS peer %u status: %s", from,
+                     status == UMS_PENDING ? "waiting for inventory" : "legacy client");
+                break;
+            }
+
+            if (byteCount == 0 || byteCount > kMaxModSyncInventoryBytes ||
+                byteCount != r.Remaining()) break;
             std::vector<uint8_t> inventory(byteCount);
-            if (byteCount) r.Raw(inventory.data(), byteCount);
+            r.Raw(inventory.data(), byteCount);
             if (r.Ok() && r.Remaining() == 0 &&
                 modsync::AcceptPeerInventory(from, inventory.data(), inventory.size())) {
-                LOGI("UMS inventory received from player %u (%u bytes; %u/%u peers)",
-                     from, (unsigned)inventory.size(), (unsigned)modsync::PeerInventoryCount(),
-                     (unsigned)m_peers.size());
+                LOGI("UMS inventory received from player %u (%u bytes; %u inventories)",
+                     from, (unsigned)inventory.size(), (unsigned)modsync::PeerInventoryCount());
             } else {
                 LOGW("UMS inventory from player %u was malformed", from);
             }
