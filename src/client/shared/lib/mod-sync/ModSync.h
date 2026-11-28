@@ -12,6 +12,7 @@ constexpr uint16_t kApiVersion = 1;
 constexpr size_t kMaxMods = 128;
 constexpr size_t kMaxCapabilitiesPerMod = 64;
 constexpr size_t kMaxPayloadBytes = 4096;
+constexpr size_t kMaxCapabilityKeyBytes = 193; // mod ID + ':' + capability ID
 
 enum class Authority : uint8_t {
     Host = 0,
