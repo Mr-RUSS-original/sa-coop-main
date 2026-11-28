@@ -136,9 +136,11 @@ Before wiring UMS into the transport, implementation must inspect the complete M
 
 ## Current implementation status
 
-The first client-side code slice now provides a bounded in-process registry for SDK-registered mods, descriptor validation, duplicate-ID rejection and exact capability compatibility checks. It is registered as a normal SA:COOP client module and reports the local inventory in the log. The repository build script discovers client C++ sources recursively, so the new implementation files are included automatically.
+The client now provides a bounded in-process registry for SDK-registered mods, descriptor validation, duplicate-ID rejection and exact capability compatibility checks. It is registered through the normal client module lifecycle.
 
-This slice is not yet a multiplayer feature: manifest file discovery, external plugin ABI, peer inventory exchange, server-side event policy and actual mod event transport remain pending. The lifecycle log deliberately reports that network negotiation is pending; local registration must not be mistaken for a completed session handshake.
+The first network slice reserves service IDs 13 and 37 and exchanges bounded (maximum 8 KiB) metadata inventories. A client sends its inventory after the standard welcome; the server stores it once per connection and forwards it only to other UMS-aware peers. The client validates the sender against the current peer list and parses every field with strict bounds. Legacy clients do not receive UMS messages, and a new client connected to an old server simply gets no UMS inventory response.
+
+This is inventory exchange, not yet full negotiation: there is no all-peers completion barrier, required-mod mismatch policy, negotiated capability enablement, manifest discovery, external plugin ABI, or mod event transport. No executable files or mod code are transferred.
 
 ## Delivery plan
 
