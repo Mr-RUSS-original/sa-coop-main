@@ -59,6 +59,13 @@ const std::vector<ModDescriptor>& LocalMods();
 bool IsCapabilityCompatible(const Capability& local, const Capability& remote);
 bool IsModCompatible(const ModDescriptor& local, const ModDescriptor& remote);
 
+// Session transport helpers. The serialized inventory contains metadata only and is strictly bounded.
+bool BuildLocalInventory(std::vector<uint8_t>& out);
+bool AcceptPeerInventory(uint8_t peerId, const uint8_t* data, size_t size);
+void RemovePeerInventory(uint8_t peerId);
+void ResetSession();
+size_t PeerInventoryCount();
+
 // Clears the registry only for tests or controlled shutdown; never call during a session.
 void ResetForTests();
 
