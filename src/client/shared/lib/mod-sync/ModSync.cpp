@@ -17,8 +17,13 @@ std::vector<ModDescriptor>& Registry() {
     return mods;
 }
 
-std::map<uint8_t, std::vector<ModDescriptor>>& PeerRegistry() {
-    static std::map<uint8_t, std::vector<ModDescriptor>> peers;
+struct PeerInventory {
+    PeerStatus status = PeerStatus::Pending;
+    std::vector<ModDescriptor> mods;
+};
+
+std::map<uint8_t, PeerInventory>& PeerRegistry() {
+    static std::map<uint8_t, PeerInventory> peers;
     return peers;
 }
 
@@ -164,8 +169,17 @@ bool AcceptPeerInventory(uint8_t peerId, const uint8_t* data, size_t size) {
     }
     if (!r.Ok() || r.Remaining() != 0) return false;
     std::lock_guard<std::mutex> lock(RegistryMutex());
-    PeerRegistry()[peerId] = std::move(mods);
+    auto& peer = PeerRegistry()[peerId];
+    peer.status = PeerStatus::Inventory;
+    peer.mods = std::move(mods);
     return true;
+}
+
+void SetPeerStatus(uint8_t peerId, PeerStatus status) {
+    std::lock_guard<std::mutex> lock(RegistryMutex());
+    auto& peer = PeerRegistry()[peerId];
+    peer.status = status;
+    if (status != PeerStatus::Inventory) peer.mods.clear();
 }
 
 void RemovePeerInventory(uint8_t peerId) {
@@ -180,7 +194,12 @@ void ResetSession() {
 
 size_t PeerInventoryCount() {
     std::lock_guard<std::mutex> lock(RegistryMutex());
-    return PeerRegistry().size();
+    size_t count = 0;
+    for (const auto& [peerId, peer] : PeerRegistry()) {
+        (void)peerId;
+        if (peer.status == PeerStatus::Inventory) ++count;
+    }
+    return count;
 }
 
 
@@ -193,6 +212,13 @@ NegotiationReport GetNegotiationReport(size_t expectedPeerCount) {
     if (peers.size() != expectedPeerCount) {
         report.state = NegotiationState::Pending;
         return report;
+    }
+    for (const auto& [peerId, peer] : peers) {
+        (void)peerId;
+        if (peer.status == PeerStatus::Pending) {
+            report.state = NegotiationState::Pending;
+            return report;
+        }
     }
 
     bool requiredMismatch = false;
@@ -212,9 +238,13 @@ NegotiationReport GetNegotiationReport(size_t expectedPeerCount) {
     for (const ModDescriptor& localMod : localMods) {
         for (const Capability& localCap : localMod.capabilities) {
             bool enabled = true;
-            for (const auto& [peerId, remoteMods] : peers) {
+            for (const auto& [peerId, peer] : peers) {
                 (void)peerId;
-                const ModDescriptor* remoteMod = findMod(remoteMods, localMod.id);
+                if (peer.status == PeerStatus::Unsupported) {
+                    enabled = false;
+                    break;
+                }
+                const ModDescriptor* remoteMod = findMod(peer.mods, localMod.id);
                 if (!remoteMod || remoteMod->apiVersion != localMod.apiVersion ||
                     (!localMod.contentHash.empty() && !remoteMod->contentHash.empty() &&
                      localMod.contentHash != remoteMod->contentHash)) {
@@ -238,11 +268,12 @@ NegotiationReport GetNegotiationReport(size_t expectedPeerCount) {
         }
     }
 
-    // A peer may declare a mod or capability as required even when this client does not
-    // have a local counterpart. Such a session cannot be considered compatible.
-    for (const auto& [peerId, remoteMods] : peers) {
+    // A legacy peer cannot declare requirements. Any required feature declared by an
+    // inventory-capable peer must still be present and compatible on this client.
+    for (const auto& [peerId, peer] : peers) {
         (void)peerId;
-        for (const ModDescriptor& remoteMod : remoteMods) {
+        if (peer.status != PeerStatus::Inventory) continue;
+        for (const ModDescriptor& remoteMod : peer.mods) {
             const ModDescriptor* localMod = findMod(localMods, remoteMod.id);
             if (!localMod) {
                 if (remoteMod.sessionRequired) requiredMismatch = true;
