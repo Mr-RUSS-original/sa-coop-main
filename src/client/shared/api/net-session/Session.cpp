@@ -66,7 +66,7 @@ std::string Session::PeerName(uint8_t id) const {
 }
 
 bool Session::SendModEvent(const std::string& capabilityKey, const std::vector<uint8_t>& payload, uint8_t channel) {
-    if (!Online() || (channel != CH_RELIABLE && channel != CH_STATE) || capabilityKey.size() < 3 ||
+    if (!Online() || (channel != CH_RELIABLE && channel != CH_STATE) || capabilityKey.size() < 5 ||
         capabilityKey.size() > modsync::kMaxCapabilityKeyBytes || payload.empty() || payload.size() > modsync::kMaxPayloadBytes ||
         !modsync::IsCapabilityEnabled(capabilityKey, m_peers.size())) return false;
     modsync::Capability policy;
