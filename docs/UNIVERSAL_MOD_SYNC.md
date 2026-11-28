@@ -1,6 +1,6 @@
 # Universal Mod Sync
 
-> Status: design and integration plan. The first implementation milestone is the shared mod contract and compatibility handshake; no new wire message IDs are reserved by this document.
+> Status: early implementation. The client registry, bounded inventory exchange and per-capability compatibility report are implemented on `feature/universal-mod-sync`; gameplay gating and mod-event transport are not implemented yet.
 
 ## Goal
 
@@ -71,9 +71,9 @@ The registry computes a deterministic compatibility result per capability. A mis
 At session join and resync:
 
 1. Client sends its UMS protocol/API version and bounded mod inventory.
-2. Host/server compares inventories and policy.
-3. Peers receive the agreed capability set and explicit disabled reasons.
-4. Only then may mod events for enabled capabilities be sent.
+2. Each client waits until it has inventories from all current remote peers.
+3. Each client computes the same capability intersection and detects required-mod/capability mismatches.
+4. Gameplay integration must gate mod events until the report is `Ready`; a `RequiredMismatch` must be handled by the session policy.
 5. A changed inventory during a session triggers a controlled resync or disconnect if a required dependency is lost.
 
 Do not trust client-reported names or hashes as proof that code is safe. They are compatibility signals, not attestation.
@@ -140,7 +140,7 @@ The client now provides a bounded in-process registry for SDK-registered mods, d
 
 The first network slice reserves service IDs 13 and 37 and exchanges bounded (maximum 8 KiB) metadata inventories. A client sends its inventory after the standard welcome; the server stores it once per connection and forwards it only to other UMS-aware peers. The client validates the sender against the current peer list and parses every field with strict bounds. Legacy clients do not receive UMS messages, and a new client connected to an old server simply gets no UMS inventory response.
 
-This is inventory exchange, not yet full negotiation: there is no all-peers completion barrier, required-mod mismatch policy, negotiated capability enablement, manifest discovery, external plugin ABI, or mod event transport. No executable files or mod code are transferred.
+This now includes a client-side negotiation report: it waits for the expected number of peer inventories, enables only capabilities whose schema/authority/transport match across all peers, and flags missing required mods or capabilities. Optional mismatches are reported as disabled without disabling unrelated capabilities. The report is not yet enforced by the game flow: sessions are not blocked on `RequiredMismatch`, and no mod event transport consumes the enabled set yet. Manifest discovery, external plugin ABI and gameplay event transport remain pending. No executable files or mod code are transferred.
 
 ## Delivery plan
 
