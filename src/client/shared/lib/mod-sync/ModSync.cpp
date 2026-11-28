@@ -178,6 +178,90 @@ size_t PeerInventoryCount() {
     return PeerRegistry().size();
 }
 
+
+NegotiationReport GetNegotiationReport(size_t expectedPeerCount) {
+    std::lock_guard<std::mutex> lock(RegistryMutex());
+    NegotiationReport report;
+    const auto& localMods = Registry();
+    const auto& peers = PeerRegistry();
+
+    if (peers.size() != expectedPeerCount) {
+        report.state = NegotiationState::Pending;
+        return report;
+    }
+
+    bool requiredMismatch = false;
+    auto findMod = [](const std::vector<ModDescriptor>& mods, const std::string& id)
+        -> const ModDescriptor* {
+        auto it = std::find_if(mods.begin(), mods.end(),
+                               [&](const ModDescriptor& mod) { return mod.id == id; });
+        return it == mods.end() ? nullptr : &*it;
+    };
+    auto findCapability = [](const ModDescriptor& mod, const std::string& id)
+        -> const Capability* {
+        auto it = std::find_if(mod.capabilities.begin(), mod.capabilities.end(),
+                               [&](const Capability& cap) { return cap.id == id; });
+        return it == mod.capabilities.end() ? nullptr : &*it;
+    };
+
+    for (const ModDescriptor& localMod : localMods) {
+        for (const Capability& localCap : localMod.capabilities) {
+            bool enabled = true;
+            for (const auto& [peerId, remoteMods] : peers) {
+                (void)peerId;
+                const ModDescriptor* remoteMod = findMod(remoteMods, localMod.id);
+                if (!remoteMod || remoteMod->apiVersion != localMod.apiVersion ||
+                    (!localMod.contentHash.empty() && !remoteMod->contentHash.empty() &&
+                     localMod.contentHash != remoteMod->contentHash)) {
+                    enabled = false;
+                    break;
+                }
+                const Capability* remoteCap = findCapability(*remoteMod, localCap.id);
+                if (!remoteCap || !IsCapabilityCompatible(localCap, *remoteCap)) {
+                    enabled = false;
+                    break;
+                }
+            }
+
+            const std::string key = localMod.id + ":" + localCap.id;
+            if (enabled) {
+                report.enabledCapabilities.push_back(key);
+            } else {
+                report.disabledCapabilities.push_back(key);
+                if (localMod.sessionRequired || localCap.required) requiredMismatch = true;
+            }
+        }
+    }
+
+    // A peer may declare a mod or capability as required even when this client does not
+    // have a local counterpart. Such a session cannot be considered compatible.
+    for (const auto& [peerId, remoteMods] : peers) {
+        (void)peerId;
+        for (const ModDescriptor& remoteMod : remoteMods) {
+            const ModDescriptor* localMod = findMod(localMods, remoteMod.id);
+            if (!localMod) {
+                if (remoteMod.sessionRequired) requiredMismatch = true;
+                for (const Capability& remoteCap : remoteMod.capabilities)
+                    if (remoteCap.required) requiredMismatch = true;
+                continue;
+            }
+
+            for (const Capability& remoteCap : remoteMod.capabilities) {
+                const Capability* localCap = findCapability(*localMod, remoteCap.id);
+                bool compatible = localMod->apiVersion == remoteMod.apiVersion &&
+                    (!localMod->contentHash.empty() || remoteMod.contentHash.empty() ||
+                     localMod->contentHash == remoteMod.contentHash) &&
+                    localCap && IsCapabilityCompatible(*localCap, remoteCap);
+                if (!compatible && (remoteMod.sessionRequired || remoteCap.required))
+                    requiredMismatch = true;
+            }
+        }
+    }
+
+    report.state = requiredMismatch ? NegotiationState::RequiredMismatch : NegotiationState::Ready;
+    return report;
+}
+
 void ResetForTests() {
     std::lock_guard<std::mutex> lock(RegistryMutex());
     Registry().clear();
