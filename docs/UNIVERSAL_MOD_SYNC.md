@@ -174,7 +174,7 @@ This is a reusable client-side SDK primitive, not yet an automatic session snaps
 
 The public SDK exposes `SetSnapshotHandler(capabilityKey, provider, consumer)` for mod-owned state. The provider is called on peer join and peer resync; its bounded snapshot is queued while negotiation is pending and sent as a reliable UMS event once the capability is enabled. The consumer receives the authenticated sender ID and payload and must validate and atomically apply the mod-specific state. Snapshots are broadcast through the existing relay (the protocol currently has no per-recipient UMS event route), so existing peers may also receive the same full-state snapshot. The mod must declare the snapshot capability as reliable and keep its encoded payload within the 4096-byte event limit.
 
-Optional peer lifecycle callbacks are available through `SetPeerLifecycleHandlers`. Pending snapshot sends are retried each game frame until accepted by the session layer, and are cleared at session end. This is SDK-assisted recovery, not transparent serialization: each mod owns its snapshot format, provider, validation, and consumer. Chunking snapshots larger than 4096 bytes and targeted delivery remain future protocol work.
+Optional peer lifecycle callbacks are available through `SetPeerLifecycleHandlers`. Pending snapshot sends are retried on the game thread, paced to at most one every 20 ms (below the server's 60-events/second sender limit), and cleared at session end. This is SDK-assisted recovery, not transparent serialization: each mod owns its snapshot format, provider, validation, and consumer. Chunking snapshots larger than 4096 bytes and targeted delivery remain future protocol work.
 
 ## 5. Feature domains
 
