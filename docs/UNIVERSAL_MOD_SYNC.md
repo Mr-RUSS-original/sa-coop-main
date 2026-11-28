@@ -82,7 +82,7 @@ void OnSessionReady() {
     });
 
     // Send only when the local capability is enabled and authority permits it.
-    const std::vector<uint8_t> payload{/* encoded event bytes */};
+    const std::vector<uint8_t> payload{0x01, 0x02}; // example encoded event bytes
     sdk::SendEvent(key, payload, Transport::Reliable);
 }
 ```
@@ -129,7 +129,7 @@ Use the existing SA:COOP transport and channel semantics where possible:
 
 The current protocol relays game messages (IDs at or above 64). UMS event ID 189 is a bounded exception: the server parses its envelope and checks the sender's declared capability, channel, payload limit, authority and recipient compatibility before forwarding. It does not interpret mod-specific payload semantics.
 
-A UMS envelope should include at minimum: envelope version, mod ID or negotiated compact mod handle, capability/event ID, schema version, entity reference (when applicable), sequence/tick information, and bounded payload bytes. Exact wire layout and message IDs are deferred until the full enum and server packet limits are audited.
+The current `G_MOD_EVENT` envelope carries a fully qualified capability key (`mod-id:capability-id`), a sender-local 16-bit sequence and a length-prefixed payload. The capability declaration supplies schema version, authority, transport and maximum payload size; the server checks those fields against both sender and recipient inventories. Entity references, generation counters, event ticks and typed schema codecs are still future envelope/SDK extensions.
 
 ### 4. Authority and entity lifecycle
 
@@ -235,10 +235,10 @@ This now includes a client-side negotiation report: it waits for the expected nu
 - Reserved currently unused relayed message ID 189 for `G_MOD_EVENT`.
 - Added a bounded event envelope (capability ID, sequence, payload), reliable/state channel restriction, and a 60-events/second sender limit.
 - Server forwards custom events only to peers with a completed non-empty UMS inventory; legacy and inventory-unavailable peers are excluded.
-- The first transport-only limitation has been superseded by server inventory parsing and capability allow-list enforcement described below.
+- 
 
 
-The client SDK event entry points are exposed on `Session`: `SendModEvent(key, payload, channel)` and `SetModEventHandler(key, callback)`. Keys are fully qualified as `mod-id:capability-id`. Sending and dispatch require the capability to be negotiated as enabled. `Host` authority is enforced by clients (only the host may send; receivers accept only the host); `ServerValidated` events are deliberately rejected because no server-side validator contract exists yet. The server parses inventories and checks declared capability metadata before routing. `Owner` authority still represents a mod-level ownership contract: the server cannot infer ownership of arbitrary mod entities, so adapters must validate owner identity and entity generation before applying gameplay effects.
+The public client SDK entry points are exposed in `shared/lib/mod-sync/ModSyncSDK.h` under `coop::modsync::sdk`: `RegisterMod`, `Compatibility`, `IsEnabled`, `SendEvent`, `SetEventHandler` and `ClearEventHandler`. Keys are fully qualified as `mod-id:capability-id`. Sending and dispatch require the capability to be negotiated as enabled. `Host` authority is enforced by clients (only the host may send; receivers accept only the host); `ServerValidated` events are deliberately rejected because no server-side validator contract exists yet. The server parses inventories and checks declared capability metadata before routing. `Owner` authority still represents a mod-level ownership contract: the server cannot infer ownership of arbitrary mod entities, so adapters must validate owner identity and entity generation before applying gameplay effects.
 
 
 Server-side capability enforcement is now part of the relay path: inventories are structurally validated and reduced to a capability allow-list; event sends must match the sender's declaration and declared transport/size; Host-authority events must come from the host; ServerValidated remains denied; recipients must advertise matching mod identity and capability wire metadata. This is still not an application-level validator for arbitrary gameplay payload semantics.
