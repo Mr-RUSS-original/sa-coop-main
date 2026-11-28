@@ -18,7 +18,7 @@ public:
     }
 
     void OnSessionStart() override {
-        LOGI("UMS: session started; local inventory has %u mods (network negotiation pending)",
+        LOGI("UMS: session started; local inventory has %u mods (peer negotiation report is available to SDK mods)",
              (unsigned)LocalMods().size());
     }
 
