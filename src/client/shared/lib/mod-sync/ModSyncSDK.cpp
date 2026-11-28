@@ -12,6 +12,7 @@ RegisterResult RegisterMod(const ModDescriptor& descriptor) {
 }
 
 NegotiationReport Compatibility() {
+    if (!coop::Net().Online()) return {};
     return modsync::GetNegotiationReport(coop::Net().Peers().size());
 }
 
