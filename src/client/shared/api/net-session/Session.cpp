@@ -26,6 +26,8 @@ void Session::Connect(const std::string& host, uint16_t port, const std::string&
     m_failReason.clear();
     m_peers.clear();
     modsync::ResetSession();
+    m_umsInventory.clear();
+    m_umsSupported = false;
     m_inviteCode.clear();
     m_worldRetries = 0;
     m_myId = m_hostId = 255;
@@ -75,7 +77,10 @@ void Session::Update() {
         h.password = m_password;
         h.wantsHost = m_wantsHost;
         h.exeSize = kSupportedExeSize;
-        h.supportsModSync = true;
+        m_umsSupported = modsync::BuildLocalInventory(m_umsInventory) &&
+                         m_umsInventory.size() <= kMaxModSyncInventoryBytes;
+        modsync::SetLocalInventoryAvailable(m_umsSupported);
+        h.supportsModSync = m_umsSupported;
         Writer w(C_HELLO);
         h.Write(w);
         m_net.Send(CH_RELIABLE, w);
@@ -163,20 +168,16 @@ void Session::HandleService(uint8_t id, Reader& r) {
                     modsync::SetPeerStatus(p.id, modsync::PeerStatus::Unsupported);
             }
             m_state = State::Online;
-            if (w.supportsModSync) {
-                std::vector<uint8_t> inventory;
-                if (modsync::BuildLocalInventory(inventory) &&
-                    inventory.size() <= kMaxModSyncInventoryBytes) {
-                    Writer ums(C_MOD_SYNC);
-                    ums.U16(kModSyncFormatVersion);
-                    ums.U16((uint16_t)inventory.size());
-                    if (!inventory.empty()) ums.Raw(inventory.data(), inventory.size());
-                    Send(CH_RELIABLE, ums);
-                    LOGI("UMS inventory sent (%u bytes)", (unsigned)inventory.size());
-                } else {
-                    LOGW("UMS local inventory exceeds the %u-byte limit; UMS disabled for this session",
-                         (unsigned)kMaxModSyncInventoryBytes);
-                }
+            if (w.supportsModSync && m_umsSupported) {
+                Writer ums(C_MOD_SYNC);
+                ums.U16(kModSyncFormatVersion);
+                ums.U16((uint16_t)m_umsInventory.size());
+                if (!m_umsInventory.empty()) ums.Raw(m_umsInventory.data(), m_umsInventory.size());
+                Send(CH_RELIABLE, ums);
+                LOGI("UMS inventory sent (%u bytes)", (unsigned)m_umsInventory.size());
+            } else if (!m_umsSupported) {
+                LOGW("UMS local inventory exceeds the %u-byte limit; this client is advertised as legacy",
+                     (unsigned)kMaxModSyncInventoryBytes);
             } else {
                 LOGI("UMS: server does not support inventory exchange; peers treated as legacy");
             }
