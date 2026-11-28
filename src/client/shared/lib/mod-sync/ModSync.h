@@ -57,6 +57,7 @@ struct NegotiationReport {
 NegotiationReport GetNegotiationReport(size_t expectedPeerCount);
 bool IsCapabilityEnabled(const std::string& capabilityKey, size_t expectedPeerCount);
 bool GetCapabilityAuthority(const std::string& capabilityKey, Authority& authority);
+bool GetCapabilityPolicy(const std::string& capabilityKey, Capability& capability);
 
 enum class RegisterResult : uint8_t {
     Added,
