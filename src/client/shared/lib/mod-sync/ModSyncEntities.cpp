@@ -13,13 +13,13 @@ bool EntityRegistry::Create(uint8_t localOwnerId, uint16_t entityId, EntityHandl
     const Key key{localOwnerId, entityId};
     auto live = m_live.find(key);
     if (live != m_live.end()) return false;
+    size_t count = 0;
+    for (const auto& entry : m_live) if (entry.first.ownerId == localOwnerId) ++count;
+    if (count >= kMaxEntitiesPerOwner) return false;
     uint32_t& generation = m_lastGeneration[key];
     if (generation == std::numeric_limits<uint32_t>::max()) return false;
     ++generation;
     if (generation == 0) return false;
-    size_t count = 0;
-    for (const auto& entry : m_live) if (entry.first.ownerId == localOwnerId) ++count;
-    if (count >= kMaxEntitiesPerOwner) return false;
     m_live.emplace(key, generation);
     out = {localOwnerId, entityId, generation};
     return true;
@@ -32,7 +32,7 @@ bool EntityRegistry::AcceptRemote(uint8_t senderId, const EntityHandle& handle) 
     auto live = m_live.find(key);
     if (live != m_live.end()) return live->second == handle.generation;
     auto last = m_lastGeneration.find(key);
-    if (last != m_lastGeneration.end() && handle.generation < last->second) return false;
+    if (last != m_lastGeneration.end() && handle.generation <= last->second) return false;
     size_t count = 0;
     for (const auto& entry : m_live) if (entry.first.ownerId == senderId) ++count;
     if (count >= kMaxEntitiesPerOwner) return false;
