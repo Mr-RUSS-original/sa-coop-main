@@ -311,6 +311,22 @@ NegotiationReport GetNegotiationReport(size_t expectedPeerCount) {
     return report;
 }
 
+bool GetCapabilityAuthority(const std::string& capabilityKey, Authority& authority) {
+    const size_t separator = capabilityKey.find(':');
+    if (separator == std::string::npos) return false;
+    std::lock_guard<std::mutex> lock(RegistryMutex());
+    for (const ModDescriptor& mod : Registry()) {
+        if (mod.id != capabilityKey.substr(0, separator)) continue;
+        for (const Capability& cap : mod.capabilities) {
+            if (cap.id == capabilityKey.substr(separator + 1)) {
+                authority = cap.authority;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool IsCapabilityEnabled(const std::string& capabilityKey, size_t expectedPeerCount) {
     const NegotiationReport report = GetNegotiationReport(expectedPeerCount);
     return report.state == NegotiationState::Ready &&
