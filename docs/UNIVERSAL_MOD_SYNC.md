@@ -1,6 +1,6 @@
 # Universal Mod Sync
 
-> Status: early implementation. The client registry, bounded inventory exchange and per-capability compatibility report are implemented on `feature/universal-mod-sync`; gameplay gating and mod-event transport are not implemented yet.
+> Status: early implementation. The client registry, bounded inventory exchange, compatibility gate, bounded mod-event relay, server-side capability policy checks and first public C++ SDK facade are implemented on `feature/universal-mod-sync`. This is not yet a production-ready universal mod runtime; owner-entity validation, typed schemas, snapshots/resync and external plugin ABI remain open.
 
 ## Goal
 
@@ -52,16 +52,42 @@ const bool enabled = std::find(report.enabledCapabilities.begin(),
                     report.enabledCapabilities.end();
 ```
 
-The SDK contract will expose:
+The first public C++ facade is available in `shared/lib/mod-sync/ModSyncSDK.h` under `coop::modsync::sdk`. It exposes registration, compatibility queries, capability enablement and event send/receive without requiring mod authors to call the internal `Session` API.
 
-- Mod registration and manifest validation.
-- Session compatibility and per-feature enablement.
-- Typed event registration, send and receive.
-- Entity handles with ownership and generation checks.
-- Snapshot/resync hooks for late joiners and reconnects.
-- Diagnostics for rejected events and compatibility failures.
+Example:
 
-The public API should be C++ first to fit the existing client module architecture. A stable C ABI or IPC bridge can be considered later for external plugins; it is not part of the first milestone.
+```cpp
+#include "shared/lib/mod-sync/ModSyncSDK.h"
+
+using namespace coop::modsync;
+
+void InitializeMyMod() {
+    ModDescriptor mod;
+    mod.id = "com.example.ability";
+    mod.name = "Example Ability";
+    mod.version = "1.0.0";
+    mod.capabilities.push_back({
+        "ability.started", 1, Authority::Host, Transport::Reliable, 128, true
+    });
+    const auto result = sdk::RegisterMod(mod);
+    // Check result == RegisterResult::Added before proceeding.
+}
+
+void OnSessionReady() {
+    const std::string key = "com.example.ability:ability.started";
+    if (!sdk::IsEnabled(key)) return;
+
+    sdk::SetEventHandler(key, [](uint8_t sender, const std::vector<uint8_t>& payload) {
+        // Decode and validate the event payload before changing game state.
+    });
+
+    // Send only when the local capability is enabled and authority permits it.
+    const std::vector<uint8_t> payload{/* encoded event bytes */};
+    sdk::SendEvent(key, payload, Transport::Reliable);
+}
+```
+
+Register descriptors before connecting so they are included in the session inventory. Event callbacks are invoked on the game thread during the normal session update. The facade intentionally exposes bounded byte payloads rather than guessing a serialization format; each mod owns its schema decoder and must validate all values and entity ownership. A stable C ABI or IPC bridge for external plugins is a later milestone.
 
 ## Runtime architecture
 
@@ -101,7 +127,7 @@ Use the existing SA:COOP transport and channel semantics where possible:
 - Unreliable sequenced state for continuously changing values.
 - Bulk transfer only for bounded, explicitly approved data; never executable content.
 
-The current protocol relays game messages (IDs at or above 64) without parsing their payload. This is a useful transport foundation, but it means the client SDK must validate payloads and the server still needs policy/rate/size enforcement before a production UMS protocol is considered complete.
+The current protocol relays game messages (IDs at or above 64). UMS event ID 189 is a bounded exception: the server parses its envelope and checks the sender's declared capability, channel, payload limit, authority and recipient compatibility before forwarding. It does not interpret mod-specific payload semantics.
 
 A UMS envelope should include at minimum: envelope version, mod ID or negotiated compact mod handle, capability/event ID, schema version, entity reference (when applicable), sequence/tick information, and bounded payload bytes. Exact wire layout and message IDs are deferred until the full enum and server packet limits are audited.
 
@@ -155,7 +181,7 @@ The client now provides a bounded in-process registry for SDK-registered mods, d
 
 The first network slice reserves service IDs 13 and 37 and exchanges bounded (maximum 8 KiB) metadata inventories. A client advertises UMS support in an optional trailing hello field and sends its inventory after welcome; the server advertises its own support in an optional trailing welcome field. The server stores each inventory once per connection and forwards it only to UMS-aware peers. It explicitly reports peers as pending, inventory-capable or legacy. A client connected to an old server detects the missing welcome flag and treats all peers as legacy; old clients ignore the optional hello/welcome extensions and never receive UMS service messages.
 
-This now includes a client-side negotiation report: it waits for the expected number of peer inventories, enables only capabilities whose schema/authority/transport match across all peers, and flags missing required mods or capabilities. Optional mismatches are reported as disabled without disabling unrelated capabilities. The game flow now waits for the negotiation report before loading the host world or starting the host's shared game. A `Pending` report keeps the connection in the compatibility-check phase; `RequiredMismatch` aborts the session with a user-facing error. Optional mismatches remain disabled and do not block startup. No mod event transport consumes the enabled set yet. Manifest discovery, external plugin ABI and gameplay event transport remain pending. No executable files or mod code are transferred.
+This now includes a client-side negotiation report: it waits for the expected number of peer inventories, enables only capabilities whose schema/authority/transport match across all peers, and flags missing required mods or capabilities. Optional mismatches are reported as disabled without disabling unrelated capabilities. The game flow now waits for the negotiation report before loading the host world or starting the host's shared game. A `Pending` report keeps the connection in the compatibility-check phase; `RequiredMismatch` aborts the session with a user-facing error. Optional mismatches remain disabled and do not block startup. The compatibility gate blocks shared-world startup on required mismatches. The UMS event path consumes the enabled capability set and applies transport-level and declared-policy checks. Manifest discovery, owner-entity validation, snapshots/resync, typed schema helpers and external plugin ABI remain pending. No executable files or mod code are transferred.
 
 ## Delivery plan
 
