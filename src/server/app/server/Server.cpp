@@ -292,21 +292,22 @@ void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
     uint16_t formatVersion = r.U16();
     uint16_t byteCount = r.U16();
     if (!r.Ok() || formatVersion != kModSyncFormatVersion ||
-        byteCount == 0 || byteCount > kMaxModSyncInventoryBytes || byteCount != r.Remaining()) {
+        byteCount > kMaxModSyncInventoryBytes || byteCount != r.Remaining()) {
         LOGW("UMS inventory rejected from %s (invalid header or size)", p.name.c_str());
         enet_peer_disconnect_later(p.peer, 0);
         return;
     }
 
     std::vector<uint8_t> inventory(byteCount);
-    r.Raw(inventory.data(), byteCount);
+    if (byteCount) r.Raw(inventory.data(), byteCount);
     if (!r.Ok() || r.Remaining() != 0) {
         LOGW("UMS inventory rejected from %s (truncated payload)", p.name.c_str());
         enet_peer_disconnect_later(p.peer, 0);
         return;
     }
 
-    p.umsEnabled = true;
+    p.umsEnabled = byteCount != 0;
+    p.umsInventoryUnavailable = byteCount == 0;
     p.umsFormatVersion = formatVersion;
     p.umsInventory = std::move(inventory);
 
@@ -334,12 +335,16 @@ void Server::HandleModSync(Player& p, Reader& r, uint8_t channel) {
     for (auto& other : m_players) {
         if (&other == &p || !other.joined) continue;
         if (other.umsEnabled) sendInventory(p, other);
-        else sendStatus(p, other, other.umsSupported ? UMS_PENDING : UMS_UNSUPPORTED);
+        else sendStatus(p, other, (other.umsInventoryUnavailable || !other.umsSupported)
+                                      ? UMS_UNSUPPORTED : UMS_PENDING);
     }
 
-    // Existing UMS clients learn this inventory. Legacy peers are never sent UMS messages.
-    for (auto& other : m_players)
-        if (&other != &p && other.joined && other.umsSupported) sendInventory(other, p);
+    // Existing UMS clients learn this inventory, or that this peer cannot provide one.
+    for (auto& other : m_players) {
+        if (&other == &p || !other.joined || !other.umsSupported) continue;
+        if (p.umsEnabled) sendInventory(other, p);
+        else sendStatus(other, p, UMS_UNSUPPORTED);
+    }
 
     LOGI("UMS inventory accepted from %s (%u bytes)", p.name.c_str(), (unsigned)p.umsInventory.size());
 }
@@ -457,7 +462,8 @@ void Server::Join(Player& p, const Hello& h, const std::string& name) {
             Writer status(S_MOD_SYNC);
             status.U8(other.id);
             status.U8(other.umsEnabled ? UMS_INVENTORY :
-                      other.umsSupported ? UMS_PENDING : UMS_UNSUPPORTED);
+                      (other.umsInventoryUnavailable || !other.umsSupported)
+                          ? UMS_UNSUPPORTED : UMS_PENDING);
             status.U16(other.umsEnabled ? other.umsFormatVersion : kModSyncFormatVersion);
             status.U16(other.umsEnabled ? (uint16_t)other.umsInventory.size() : 0);
             if (other.umsEnabled && !other.umsInventory.empty())
