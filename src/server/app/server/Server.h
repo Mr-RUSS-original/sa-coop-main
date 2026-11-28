@@ -49,6 +49,7 @@ struct Player {
     uint32_t uploadCrc = 0;
     std::string uploadLabel;
     uint64_t sentBytes = 0;  // what went to it since the last traffic line of the log (relayed, the world)
+    bool umsAttempted = false;
     bool umsEnabled = false;
     uint16_t umsFormatVersion = 0;
     std::vector<uint8_t> umsInventory;
