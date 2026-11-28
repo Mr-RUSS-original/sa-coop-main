@@ -37,6 +37,21 @@ The exact ModLoader/CLEO discovery paths and supported metadata formats must be 
 
 Complex mods use the SDK to register a descriptor and subscribe to session/entity lifecycle callbacks. They publish semantic events such as ability.started, weapon.mode_changed, mission.objective_updated or vehicle.custom_state; they do not send raw pointers or game addresses.
 
+The current negotiation query is available to client-side SDK integrations. Call it with the current number of remote session peers; do not activate mod gameplay while the state is `Pending` or `RequiredMismatch`:
+
+```cpp
+const auto report = coop::modsync::GetNegotiationReport(coop::Net().Peers().size());
+if (report.state != coop::modsync::NegotiationState::Ready) {
+    // Keep this mod's synchronized gameplay inactive until the session is compatible.
+    return;
+}
+
+const std::string key = "com.example.my_mod:ability.started";
+const bool enabled = std::find(report.enabledCapabilities.begin(),
+                               report.enabledCapabilities.end(), key) !=
+                    report.enabledCapabilities.end();
+```
+
 The SDK contract will expose:
 
 - Mod registration and manifest validation.
