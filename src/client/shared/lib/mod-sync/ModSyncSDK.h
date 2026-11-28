@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "shared/lib/mod-sync/ModSync.h"
+#include "shared/lib/mod-sync/ModSyncEntities.h"
 
 namespace coop::modsync::sdk {
 
