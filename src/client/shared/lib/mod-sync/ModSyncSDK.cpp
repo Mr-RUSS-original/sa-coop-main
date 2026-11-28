@@ -27,9 +27,11 @@ PeerLifecycleHandler& ResyncedHandler() { static PeerLifecycleHandler h; return 
 void QueueSnapshots() {
     for (const auto& [key, registration] : SnapshotHandlers()) {
         if (!registration.provider) continue;
+        Capability policy;
+        if (!GetCapabilityPolicy(key, policy) || policy.transport != Transport::Reliable) continue;
         std::vector<uint8_t> snapshot;
         if (!registration.provider(snapshot) || snapshot.empty() ||
-            snapshot.size() > kMaxPayloadBytes) continue;
+            snapshot.size() > policy.maxPayloadBytes || snapshot.size() > kMaxPayloadBytes) continue;
         PendingSnapshots()[key] = std::move(snapshot);
     }
 }
@@ -66,8 +68,10 @@ void ClearEventHandler(const std::string& capabilityKey) {
 
 void SetSnapshotHandler(const std::string& capabilityKey, SnapshotProvider provider,
                         SnapshotConsumer consumer) {
+    Capability policy;
     if (capabilityKey.size() < 5 || capabilityKey.size() > kMaxCapabilityKeyBytes ||
-        !provider || !consumer) return;
+        !provider || !consumer || !GetCapabilityPolicy(capabilityKey, policy) ||
+        policy.transport != Transport::Reliable) return;
     SnapshotHandlers()[capabilityKey] = {std::move(provider), std::move(consumer)};
     SetEventHandler(capabilityKey, [capabilityKey](uint8_t senderId, const std::vector<uint8_t>& payload) {
         auto it = SnapshotHandlers().find(capabilityKey);
