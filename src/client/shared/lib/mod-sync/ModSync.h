@@ -1,0 +1,64 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace coop::modsync {
+
+// Version of the public registration contract. Increment only for incompatible SDK changes.
+constexpr uint16_t kApiVersion = 1;
+constexpr size_t kMaxMods = 128;
+constexpr size_t kMaxCapabilitiesPerMod = 64;
+constexpr size_t kMaxPayloadBytes = 4096;
+
+enum class Authority : uint8_t {
+    Host = 0,
+    Owner = 1,
+    ServerValidated = 2,
+};
+
+enum class Transport : uint8_t {
+    Reliable = 0,
+    State = 1,
+};
+
+struct Capability {
+    std::string id;
+    uint16_t schemaVersion = 1;
+    Authority authority = Authority::Owner;
+    Transport transport = Transport::Reliable;
+    uint16_t maxPayloadBytes = 1024;
+    bool required = false;
+};
+
+struct ModDescriptor {
+    std::string id;
+    std::string name;
+    std::string version;
+    uint16_t apiVersion = kApiVersion;
+    std::string contentHash;
+    bool sessionRequired = false;
+    std::vector<Capability> capabilities;
+};
+
+enum class RegisterResult : uint8_t {
+    Added,
+    DuplicateId,
+    InvalidDescriptor,
+    RegistryFull,
+};
+
+// Register during plugin initialization, before joining a session.
+// IDs are stable lowercase identifiers (reverse-domain names are recommended).
+RegisterResult Register(const ModDescriptor& descriptor);
+const std::vector<ModDescriptor>& LocalMods();
+
+// A capability is compatible only when its schema and wire semantics match exactly.
+bool IsCapabilityCompatible(const Capability& local, const Capability& remote);
+bool IsModCompatible(const ModDescriptor& local, const ModDescriptor& remote);
+
+// Clears the registry only for tests or controlled shutdown; never call during a session.
+void ResetForTests();
+
+}  // namespace coop::modsync
