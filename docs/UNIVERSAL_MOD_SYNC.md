@@ -1,6 +1,6 @@
 # Universal Mod Sync
 
-> Status: early implementation. The client registry, bounded inventory exchange, compatibility gate, bounded mod-event relay, server-side capability policy checks and first public C++ SDK facade are implemented on `feature/universal-mod-sync`. This is not yet a production-ready universal mod runtime; owner-entity validation, typed schemas, snapshots/resync and external plugin ABI remain open.
+> Status: early implementation. The client registry, bounded inventory exchange, compatibility gate, bounded mod-event relay, server-side capability policy checks and first public C++ SDK facade are implemented on `feature/universal-mod-sync`. This is not yet a production-ready universal mod runtime; adapter-level owner validation, typed schemas, automatic snapshot/resync orchestration and external plugin ABI remain open; generation-safe entity and bounded snapshot primitives are available to SDK mods.
 
 ## Goal
 
