@@ -53,6 +53,7 @@ struct Player {
     bool umsAttempted = false;
     bool umsEnabled = false;
     bool umsInventoryUnavailable = false;
+    uint64_t umsConnectTime = 0;
     uint16_t umsFormatVersion = 0;
     std::vector<uint8_t> umsInventory;
 };
