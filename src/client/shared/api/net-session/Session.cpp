@@ -122,7 +122,21 @@ void Session::Update() {
             // that number had its states dropped as old ones)
             if (!m_peers.count(from)) continue;
             Reader r(pkt.data.data() + 2, pkt.data.size() - 2);
-            if (m_handlers[id]) m_handlers[id](from, r);
+            if (id == G_MOD_EVENT) {
+                std::string capability = r.Str(96);
+                (void)r.U16(); // sequence is reserved for stale-state filtering in the SDK layer
+                auto payload = r.Bytes(modsync::kMaxPayloadBytes);
+                auto handler = m_modEventHandlers.find(capability);
+                if (r.Ok() && r.Remaining() == 0 && !payload.empty() &&
+                    modsync::IsCapabilityEnabled(capability, m_peers.size()) &&
+                    handler != m_modEventHandlers.end()) {
+                    modsync::Authority authority;
+                    if (modsync::GetCapabilityAuthority(capability, authority) &&
+                        (authority != modsync::Authority::Host || from == m_hostId) &&
+                        authority != modsync::Authority::ServerValidated)
+                        handler->second(from, payload);
+                }
+            } else if (m_handlers[id]) m_handlers[id](from, r);
         } else {
             Reader r(pkt.data.data() + 1, pkt.data.size() - 1);
             HandleService(id, r);
