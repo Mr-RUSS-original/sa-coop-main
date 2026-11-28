@@ -4,6 +4,7 @@
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
 #include "shared/config/Config.h"
+#include "shared/lib/mod-sync/ModSync.h"
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/renderer/Renderer.h"
 
@@ -24,6 +25,7 @@ void Session::Connect(const std::string& host, uint16_t port, const std::string&
     m_wantsHost = wantsHost;
     m_failReason.clear();
     m_peers.clear();
+    modsync::ResetSession();
     m_inviteCode.clear();
     m_worldRetries = 0;
     m_myId = m_hostId = 255;
@@ -41,6 +43,7 @@ void Session::Disconnect(const std::string& reason) {
     m_net.TakeDisconnectEvent();
     if (m_state == State::Online || m_state == State::Connecting) m_state = State::Offline;
     m_peers.clear();
+    modsync::ResetSession();
     m_world.clear();
     m_worldExpected = m_worldRecv = 0;
     if (wasOnline && onOffline) onOffline(reason);
@@ -154,6 +157,21 @@ void Session::HandleService(uint8_t id, Reader& r) {
             m_peers.clear();
             for (auto& p : w.players) m_peers[p.id] = PeerInfo{p.id, p.name, p.isHost, 0};
             m_state = State::Online;
+            {
+                std::vector<uint8_t> inventory;
+                if (modsync::BuildLocalInventory(inventory) &&
+                    inventory.size() <= kMaxModSyncInventoryBytes) {
+                    Writer ums(C_MOD_SYNC);
+                    ums.U16(kModSyncFormatVersion);
+                    ums.U16((uint16_t)inventory.size());
+                    if (!inventory.empty()) ums.Raw(inventory.data(), inventory.size());
+                    Send(CH_RELIABLE, ums);
+                    LOGI("UMS inventory sent (%u bytes)", (unsigned)inventory.size());
+                } else {
+                    LOGW("UMS local inventory exceeds the %u-byte limit; UMS disabled for this session",
+                         (unsigned)kMaxModSyncInventoryBytes);
+                }
+            }
             LOGI("Вошли на сервер \"%s\" как игрок %d, хост: %d", m_serverName.c_str(), m_myId, m_hostId);
             chat.AddSystem(IsHost() ? TR("Сервер запущен. Вы хост.", "The server is up. You are the host.")
                                     : Format(TR("Вы подключились к серверу «%s».", "You joined the server \"%s\"."),
@@ -198,6 +216,7 @@ void Session::HandleService(uint8_t id, Reader& r) {
             uint8_t pid = r.U8();
             if (onPeerLeave) onPeerLeave(pid);
             m_peers.erase(pid);
+            modsync::RemovePeerInventory(pid);
             break;
         }
         case S_HOST_CHANGED: {
@@ -228,6 +247,25 @@ void Session::HandleService(uint8_t id, Reader& r) {
                 uint16_t ping = r.U16();
                 auto it = m_peers.find(pid);
                 if (it != m_peers.end()) it->second.ping = ping;
+            }
+            break;
+        }
+        case S_MOD_SYNC: {
+            uint8_t from = r.U8();
+            uint16_t formatVersion = r.U16();
+            uint16_t byteCount = r.U16();
+            if (!r.Ok() || formatVersion != kModSyncFormatVersion ||
+                byteCount > kMaxModSyncInventoryBytes || byteCount != r.Remaining() ||
+                from == m_myId || !m_peers.count(from)) break;
+            std::vector<uint8_t> inventory(byteCount);
+            if (byteCount) r.Raw(inventory.data(), byteCount);
+            if (r.Ok() && r.Remaining() == 0 &&
+                modsync::AcceptPeerInventory(from, inventory.data(), inventory.size())) {
+                LOGI("UMS inventory received from player %u (%u bytes; %u/%u peers)",
+                     from, (unsigned)inventory.size(), (unsigned)modsync::PeerInventoryCount(),
+                     (unsigned)m_peers.size());
+            } else {
+                LOGW("UMS inventory from player %u was malformed", from);
             }
             break;
         }
