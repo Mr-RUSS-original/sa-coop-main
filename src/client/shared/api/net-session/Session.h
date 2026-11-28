@@ -23,7 +23,8 @@ struct PeerInfo {
 class Session {
 public:
     enum class State { Offline, Connecting, Online, Failed };
-    using Handler = void (*)(uint8_t from, Reader& r);\n    using ModEventHandler = std::function<void(uint8_t from, const std::vector<uint8_t>& payload)>;
+    using Handler = void (*)(uint8_t from, Reader& r);
+    using ModEventHandler = std::function<void(uint8_t from, const std::vector<uint8_t>& payload)>;
 
     void Connect(const std::string& host, uint16_t port, const std::string& nick, const std::string& password,
                  bool wantsHost);
@@ -48,7 +49,9 @@ public:
     NetClient& Net() { return m_net; }
 
     void Send(uint8_t channel, const Writer& w) { m_net.Send(channel, w); }
-    void SendChat(const std::string& text);\n    bool SendModEvent(const std::string& capabilityKey, const std::vector<uint8_t>& payload, uint8_t channel = proto::CH_RELIABLE);\n    void SetModEventHandler(const std::string& capabilityKey, ModEventHandler handler);
+    void SendChat(const std::string& text);
+    bool SendModEvent(const std::string& capabilityKey, const std::vector<uint8_t>& payload, uint8_t channel = proto::CH_RELIABLE);
+    void SetModEventHandler(const std::string& capabilityKey, ModEventHandler handler);
 
     void SetHandler(uint8_t msgId, Handler h) { m_handlers[msgId] = h; }
 
@@ -87,7 +90,9 @@ private:
     bool m_partnerCheats = true;
     std::string m_inviteCode;
     std::map<uint8_t, PeerInfo> m_peers;
-    Handler m_handlers[256] = {};\n    std::map<std::string, ModEventHandler> m_modEventHandlers;\n    uint16_t m_modEventSequence = 0;
+    Handler m_handlers[256] = {};
+    std::map<std::string, ModEventHandler> m_modEventHandlers;
+    uint16_t m_modEventSequence = 0;
     std::vector<NetClient::Packet> m_inbox;
     std::vector<uint8_t> m_umsInventory;
     bool m_umsSupported = false;
