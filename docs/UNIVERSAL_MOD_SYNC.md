@@ -37,7 +37,7 @@ The exact ModLoader/CLEO discovery paths and supported metadata formats must be 
 
 Complex mods use the SDK to register a descriptor and subscribe to session/entity lifecycle callbacks. They publish semantic events such as ability.started, weapon.mode_changed, mission.objective_updated or vehicle.custom_state; they do not send raw pointers or game addresses.
 
-The current negotiation query is available to client-side SDK integrations. Call it with the current number of remote session peers; do not activate mod gameplay while the state is `Pending` or `RequiredMismatch`:
+The current negotiation query is available to client-side SDK integrations. Call it with the current number of remote session peers; it waits only for UMS-capable peers to provide inventories, while treating legacy peers as unsupported. Do not activate mod gameplay while the state is `Pending` or `RequiredMismatch`:
 
 ```cpp
 const auto report = coop::modsync::GetNegotiationReport(coop::Net().Peers().size());
@@ -153,7 +153,7 @@ Before wiring UMS into the transport, implementation must inspect the complete M
 
 The client now provides a bounded in-process registry for SDK-registered mods, descriptor validation, duplicate-ID rejection and exact capability compatibility checks. It is registered through the normal client module lifecycle.
 
-The first network slice reserves service IDs 13 and 37 and exchanges bounded (maximum 8 KiB) metadata inventories. A client sends its inventory after the standard welcome; the server stores it once per connection and forwards it only to other UMS-aware peers. The client validates the sender against the current peer list and parses every field with strict bounds. Legacy clients do not receive UMS messages, and a new client connected to an old server simply gets no UMS inventory response.
+The first network slice reserves service IDs 13 and 37 and exchanges bounded (maximum 8 KiB) metadata inventories. A client advertises UMS support in an optional trailing hello field and sends its inventory after welcome; the server advertises its own support in an optional trailing welcome field. The server stores each inventory once per connection and forwards it only to UMS-aware peers. It explicitly reports peers as pending, inventory-capable or legacy. A client connected to an old server detects the missing welcome flag and treats all peers as legacy; old clients ignore the optional hello/welcome extensions and never receive UMS service messages.
 
 This now includes a client-side negotiation report: it waits for the expected number of peer inventories, enables only capabilities whose schema/authority/transport match across all peers, and flags missing required mods or capabilities. Optional mismatches are reported as disabled without disabling unrelated capabilities. The report is not yet enforced by the game flow: sessions are not blocked on `RequiredMismatch`, and no mod event transport consumes the enabled set yet. Manifest discovery, external plugin ABI and gameplay event transport remain pending. No executable files or mod code are transferred.
 
