@@ -170,7 +170,6 @@ if (!entities.AcceptRemote(senderId, remote) || !entities.IsLive(remote)) return
 
 This is a reusable client-side SDK primitive, not yet an automatic session snapshot service: mods must register a reliable capability, request/send snapshots on their lifecycle hooks, and call `RemoveOwner` from their peer-leave hook. The generic UMS relay does not yet inspect entity handles inside mod-specific payloads, and `Owner` authority remains an adapter-level validation contract.
 
-#
 ### SDK snapshot recovery
 
 The public SDK exposes `SetSnapshotHandler(capabilityKey, provider, consumer)` for mod-owned state. The provider is called on peer join and peer resync; its bounded snapshot is queued while negotiation is pending and sent as a reliable UMS event once the capability is enabled. The consumer receives the authenticated sender ID and payload and must validate and atomically apply the mod-specific state. Snapshots are broadcast through the existing relay (the protocol currently has no per-recipient UMS event route), so existing peers may also receive the same full-state snapshot. The mod must declare the snapshot capability as reliable and keep its encoded payload within the 4096-byte event limit.
