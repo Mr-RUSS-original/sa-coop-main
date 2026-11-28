@@ -314,6 +314,7 @@ std::string StatusText() {
         case Phase::StartingServer:
             return TR("Запускаем сервер...", "Starting the server...");
         case Phase::Connecting: {
+            if (g_onlinePending) return TR("Проверяем совместимость модов...", "Checking mod compatibility...");
             if (g_isHosting) return TR("Запускаем сервер...", "Starting the server...");
             nat::Endpoint ep;
             uint8_t key = 0;
