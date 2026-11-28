@@ -55,6 +55,7 @@ struct NegotiationReport {
 // expectedPeerCount is the number of remote peers in the active SA:COOP session.
 NegotiationReport GetNegotiationReport(size_t expectedPeerCount);
 bool IsCapabilityEnabled(const std::string& capabilityKey, size_t expectedPeerCount);
+bool GetCapabilityAuthority(const std::string& capabilityKey, Authority& authority);
 
 enum class RegisterResult : uint8_t {
     Added,
