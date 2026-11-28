@@ -155,7 +155,7 @@ The client now provides a bounded in-process registry for SDK-registered mods, d
 
 The first network slice reserves service IDs 13 and 37 and exchanges bounded (maximum 8 KiB) metadata inventories. A client advertises UMS support in an optional trailing hello field and sends its inventory after welcome; the server advertises its own support in an optional trailing welcome field. The server stores each inventory once per connection and forwards it only to UMS-aware peers. It explicitly reports peers as pending, inventory-capable or legacy. A client connected to an old server detects the missing welcome flag and treats all peers as legacy; old clients ignore the optional hello/welcome extensions and never receive UMS service messages.
 
-This now includes a client-side negotiation report: it waits for the expected number of peer inventories, enables only capabilities whose schema/authority/transport match across all peers, and flags missing required mods or capabilities. Optional mismatches are reported as disabled without disabling unrelated capabilities. The report is not yet enforced by the game flow: sessions are not blocked on `RequiredMismatch`, and no mod event transport consumes the enabled set yet. Manifest discovery, external plugin ABI and gameplay event transport remain pending. No executable files or mod code are transferred.
+This now includes a client-side negotiation report: it waits for the expected number of peer inventories, enables only capabilities whose schema/authority/transport match across all peers, and flags missing required mods or capabilities. Optional mismatches are reported as disabled without disabling unrelated capabilities. The game flow now waits for the negotiation report before loading the host world or starting the host's shared game. A `Pending` report keeps the connection in the compatibility-check phase; `RequiredMismatch` aborts the session with a user-facing error. Optional mismatches remain disabled and do not block startup. No mod event transport consumes the enabled set yet. Manifest discovery, external plugin ABI and gameplay event transport remain pending. No executable files or mod code are transferred.
 
 ## Delivery plan
 
@@ -196,7 +196,7 @@ This now includes a client-side negotiation report: it waits for the expected nu
 
 - Two clients with the same manifest negotiate the same enabled capability set.
 - A missing optional mod disables only its capabilities and reports why.
-- A required-mod mismatch is handled according to host policy before gameplay begins.
+- A required-mod mismatch aborts startup before either side loads/starts the shared world.
 - Malformed, oversized, stale or unauthorized events are rejected without crashing or mutating game state.
 - Late join/resync restores the current state without replaying unsafe historical actions.
 - Existing unmodified SA:COOP sessions continue to work unchanged.
