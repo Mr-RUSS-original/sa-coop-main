@@ -66,14 +66,14 @@ std::string Session::PeerName(uint8_t id) const {
 
 bool Session::SendModEvent(const std::string& capabilityKey, const std::vector<uint8_t>& payload, uint8_t channel) {
     if (!Online() || (channel != CH_RELIABLE && channel != CH_STATE) || capabilityKey.size() < 3 ||
-        capabilityKey.size() > 96 || payload.empty() || payload.size() > modsync::kMaxPayloadBytes ||
+        capabilityKey.size() > modsync::kMaxCapabilityKeyBytes || payload.empty() || payload.size() > modsync::kMaxPayloadBytes ||
         !modsync::IsCapabilityEnabled(capabilityKey, m_peers.size())) return false;
     modsync::Authority authority;
     if (!modsync::GetCapabilityAuthority(capabilityKey, authority) ||
         (authority == modsync::Authority::Host && !IsHost()) ||
         authority == modsync::Authority::ServerValidated) return false;
     Writer w(G_MOD_EVENT);
-    w.Str(capabilityKey, 96);
+    w.Str(capabilityKey, modsync::kMaxCapabilityKeyBytes);
     w.U16(++m_modEventSequence);
     w.Bytes(payload.data(), payload.size());
     Send(channel, w);
@@ -123,7 +123,7 @@ void Session::Update() {
             if (!m_peers.count(from)) continue;
             Reader r(pkt.data.data() + 2, pkt.data.size() - 2);
             if (id == G_MOD_EVENT) {
-                std::string capability = r.Str(96);
+                std::string capability = r.Str(modsync::kMaxCapabilityKeyBytes);
                 (void)r.U16(); // sequence is reserved for stale-state filtering in the SDK layer
                 auto payload = r.Bytes(modsync::kMaxPayloadBytes);
                 auto handler = m_modEventHandlers.find(capability);
