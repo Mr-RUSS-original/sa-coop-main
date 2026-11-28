@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 1,
+  "id": "com.example.tactical-abilities",
+  "name": "Tactical Abilities",
+  "version": "1.2.0",
+  "apiVersion": 1,
+  "contentHash": "0123456789abcdef0123456789abcdef",
+  "sessionRequired": false,
+  "requirements": [],
+  "capabilities": [
+    {
+      "id": "abilities.dash",
+      "schemaVersion": 1,
+      "authority": "owner",
+      "required": false,
+      "transport": "reliable",
+      "maxPayloadBytes": 64
+    },
+    {
+      "id": "abilities.cooldown",
+      "schemaVersion": 1,
+      "authority": "owner",
+      "required": false,
+      "transport": "state",
+      "maxPayloadBytes": 16
+    }
+  ]
+}
