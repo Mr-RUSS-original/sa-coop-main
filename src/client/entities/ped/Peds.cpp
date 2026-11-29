@@ -7,10 +7,13 @@
 //  * drive-bys         - the gang drive-by task (TASK_DRIVE_BY) at the same target, out of the mirror's car;
 //  * entering/leaving  - enter/leave car tasks (door and seat animations);
 //  * anything else     - the owner's current action animation (chat, phone, benches, fights, falls).
+// Busy Pedestrians CLEO peds are tagged by their script name and use nearest-player ownership to avoid local duplicates.
 #include "entities/ped/Peds.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <cctype>
 #include <vector>
 
 #include "common/api/protocol/Protocol.h"
@@ -297,19 +300,81 @@ void __fastcall HookVehCollisionResponse(void* handler, void* edx, void* e, void
 // (Ammu-Nation's seller, the range's shooters, a casino's dealers, the gym's boxers, an airport's guard): announced as
 // well, each player saw two of everyone on the same spots. Each game keeps its own, as with pickups. Big Smoke's
 // courier runs in the host's game alone (Courier.cpp): its people go over as the host's others do.
+// The CLEO source files in Busy Pedestrians use their script_name as the stable event family key.
+// Keep this list in step with the mod's .txt sources; names are the game's eight-character script identifiers.
+uint32_t BusyPedestrianScriptKey(void* script) {
+    if (!script) return 0;
+    char name[9] = {};
+    std::memcpy(name, (const char*)script + 0x08, 8);
+    static const char* const names[] = {
+        "AmmoQa", "ANMQA", "ARMWQA", "ATRIUMQ", "BASKSH",
+        "BballQA", "BCHFDSL", "BCHGRD", "BchPeds", "BCHTRN",
+        "BMBQA", "BRIDST", "BSSTPQA", "BUMQA", "ChatCar",
+        "ChefQa", "CLNQST", "CLOSESH", "Comrprs", "CopMedPe",
+        "CRIMQA", "CRSHQA", "CsPeds", "DICGMQA", "DRNKQA",
+        "FdSellq", "FireQA", "Fish_rod", "FLOWRQA", "FORSLQA",
+        "GangsWit", "GLFQA", "GLSCRQA", "GrbgMns", "GRFGQA",
+        "GSPRTQ", "HmPeds", "HOTQA", "HUNTQA", "ImBarb",
+        "ImClub", "ImDncq", "ImGarQ", "ImGYMQ", "ImprB2",
+        "INOUTQA", "INTPDQ1", "INTREQ1", "INTREQ2", "INTREQ3",
+        "INTREQ4", "INTSXQ1", "KISSPKQ", "KLRQ146", "LIQUORQ",
+        "LoadMode", "Loads mo", "MONKQA", "MOVICAR", "MOVIOBJ",
+        "MOVIWRK", "Music fr", "News Pap", "Object i", "PAYANQ",
+        "PAYSEC", "PCKTHI", "PCREEKQ", "PDPHONE", "PEDPARQ",
+        "Peds use", "Player R", "PLCRQA", "PoliceCa", "POOLQA",
+        "PostMan", "RCZRQA", "RDWRQA", "RLBRUSH", "RnPeds",
+        "RPBTL", "Security", "SEXSEL2", "SEXSELL", "SPRPQA",
+        "Start In", "StartBP", "StartBP2", "StartBP3", "StartBP4",
+        "StartBP5", "StartBW", "StartBW2", "StArtQ", "StAxe",
+        "StBand", "StBroom", "StGuitar", "StopCar", "StPeds",
+        "StPiano", "StRake", "StrtFH", "StSax", "StSledge",
+        "StViol", "StWCan", "SWPCAR", "TLSCOPQ", "TOURQA",
+        "TRAMQA", "TRSHPQA", "VHSQA", "VHSQA2", "watrqa",
+        "WhoopQa", "whrprsq", "WindWsh", "Wk2Peds", "WkPeds",
+        "WrkPeds", "WshIQa",
+    };
+    bool known = false;
+    for (const char* candidate : names)
+        if (_strnicmp(name, candidate, 8) == 0) { known = true; break; }
+    if (!known) return 0;
+    uint32_t key = 2166136261u;
+    for (int i = 0; i < 8 && name[i]; ++i) key = (key ^ (uint8_t)std::tolower((unsigned char)name[i])) * 16777619u;
+    return key ? key : 1;
+}
+
+bool BusyPedestrianBelongsHere(CPed* ped) {
+    CPlayerPed* me = FindPlayerPed(0);
+    if (!me) return true;
+    int8_t area = AreaOf(ped);
+    float localDistance = (ped->GetPosition() - me->GetPosition()).Length();
+    for (auto& [id, rp] : Players::Instance().All()) {
+        if (!rp.hasState || (rp.state.flags & OnFootState::F_DEAD) || rp.state.area != area) continue;
+        float remoteDistance = (ped->GetPosition() - rp.state.pos).Length();
+        // Stable tie-break: when players are practically equally close, the lower player id owns the event.
+        if (remoteDistance + 2.0f < localDistance ||
+            (std::fabs(remoteDistance - localDistance) <= 2.0f && id < Net().MyId())) return false;
+    }
+    return true;
+}
+
 using SetCreatedByFn = void(__fastcall*)(CPed*, void*, uint8_t);
 SetCreatedByFn g_origSetCreatedBy = nullptr;
 void __fastcall HookSetCharCreatedBy(CPed* ped, void* edx, uint8_t by) {
     g_origSetCreatedBy(ped, edx, by);
     void* s = CurrentScript();
+    uint32_t busyKey = BusyPedestrianScriptKey(s);
     // A burglary house's residents (InteriorGroup_c::SetupHousePeds: a BURGLAR brain each) come with the house in both
     // games, and the other game's copies stood in the same beds: the resident twice, one floating. Each game keeps its
     // own outside the host's story mission ("Home Invasion" shares the colonel's family as before).
-    if (by == 2 && !(Net().IsHost() ? HostReplicating() : HostMissionRecent(0)) &&
+    if (by == 2 && !busyKey && !(Net().IsHost() ? HostReplicating() : HostMissionRecent(0)) &&
         CallMethod<0x598240, void*>((void*)0xBAF670, ped))  // InteriorManager_c::GetPedsInteriorGroup (g_interiorMan)
         Peds::Instance().MarkLocal(ped, false);
-    else if (by == 2 /* PED_MISSION */ && s && !game::script::Running() && !StoryMission(s) && !CourierThread(s))
-        Peds::Instance().MarkLocal(ped, Field<uint8_t>(s, 0xDC) != 0, !_strnicmp((const char*)s + 0x08, "gf", 2));  // m_bIsMission: a side job's
+    else if (by == 2 /* PED_MISSION */ && s && !game::script::Running() && !StoryMission(s) && !CourierThread(s)) {
+        if (busyKey)
+            Peds::Instance().MarkBusyPedestrian(ped, busyKey, !BusyPedestrianBelongsHere(ped));
+        else
+            Peds::Instance().MarkLocal(ped, Field<uint8_t>(s, 0xDC) != 0, !_strnicmp((const char*)s + 0x08, "gf", 2));  // m_bIsMission: a side job's
+    }
 }
 
 // A ped's shot. Its owner's game told its shots by the clip emptying, and the infinite ammo cheat (FULLCLIP,
@@ -542,6 +607,7 @@ void Peds::Announce(NetPed& np) {
     w.U16(np.model);
     w.U8(np.pedType);
     w.Str(np.special, 16);
+    w.U32(np.busyScriptKey);
     WriteState(w, s);
     Net().Send(proto::CH_RELIABLE, w);
     np.lastSendMs = NowMs();
@@ -591,6 +657,10 @@ void Peds::ScanOwned() {
     uint64_t now = NowMs();
 
     for (auto it = m_local.begin(); it != m_local.end();) it = GetPed(it->first) ? std::next(it) : m_local.erase(it);
+    for (auto it = m_busyPedestriansOwned.begin(); it != m_busyPedestriansOwned.end();)
+        it = GetPed(it->first) ? std::next(it) : m_busyPedestriansOwned.erase(it);
+    for (auto it = m_busyPedestriansLocal.begin(); it != m_busyPedestriansLocal.end();)
+        it = GetPed(it->first) ? std::next(it) : m_busyPedestriansLocal.erase(it);
     HideTwins();
 
     // peds this game would have dropped (CPopulation::ManagePed) while the partner is nearer go to the partner's game
@@ -660,6 +730,8 @@ void Peds::ScanOwned() {
             n.owner = myId;
             n.model = ped->ModelIndex();
             n.pedType = (uint8_t)ped->PedType();
+            if (auto busy = m_busyPedestriansOwned.find(GetPedRef(ped)); busy != m_busyPedestriansOwned.end())
+                n.busyScriptKey = busy->second;
             if (auto it = m_specialNames.find(n.model); it != m_specialNames.end()) n.special = it->second;
             m_byPtr[ped] = id;
             Announce(n);
@@ -835,6 +907,7 @@ void Peds::HandleCreate(uint8_t from, Reader& r) {
     uint16_t model = r.U16();
     uint8_t pedType = r.U8();
     std::string special = r.Str(16);
+    uint32_t busyScriptKey = r.U32();
     PedSyncState st;
     ReadState(r, st);
     if (!r.Ok() || from == Net().MyId() || !core::IsPlayerReady() || m_byId.count(id)) return;
@@ -844,6 +917,7 @@ void Peds::HandleCreate(uint8_t from, Reader& r) {
     np.model = model;
     np.pedType = pedType;
     np.special = special;
+    np.busyScriptKey = busyScriptKey;
     np.state = st;
     np.hasState = true;
     np.recvMs = NowMs();
@@ -1528,6 +1602,8 @@ void Peds::OnSessionEnd() {
     }
     m_byId.clear();
     m_byPtr.clear();
+    m_busyPedestriansOwned.clear();
+    m_busyPedestriansLocal.clear();
     m_wasReady = false;
     for (int ref : m_hiddenTwins)  // the copies that stood on them are this game's people now
         if (CPed* p = GetPed(ref)) p->Flags() |= 0x80u;
@@ -1573,18 +1649,47 @@ bool Peds::SeatClaimed(CVehicle* v, int seat) {
 // hands up: "два НПС на месте одного" (28.10). Ours of a script of this game is hidden while a copy of the host's
 // mission person of its model stands on it, and shown again when they part.
 void Peds::HideTwins() {
-    for (auto it = m_hiddenTwins.begin(); it != m_hiddenTwins.end();) it = m_local.count(*it) ? std::next(it) : m_hiddenTwins.erase(it);
+    for (auto it = m_hiddenTwins.begin(); it != m_hiddenTwins.end();)
+        it = m_local.count(*it) ? std::next(it) : m_hiddenTwins.erase(it);
+
+    // Busy Pedestrians scripts run independently in each game. The nearest player is the deterministic owner;
+    // hide the non-owner's local copy only after the owner's network ped has streamed in.
+    for (const auto& [ref, scriptKey] : m_busyPedestriansLocal) {
+        CPed* own = GetPed(ref);
+        if (!own || !scriptKey) continue;
+        bool twin = false;
+        for (auto& [id, np] : m_byId) {
+            if (np.owner == Net().MyId() || np.busyScriptKey != scriptKey || !IsAlive(np)) continue;
+            if (np.ped->ModelIndex() == own->ModelIndex() && AreaOf(np.ped) == AreaOf(own) &&
+                (np.ped->GetPosition() - own->GetPosition()).Length() < 1.5f) {
+                twin = true;
+                break;
+            }
+        }
+        if (twin == (m_hiddenTwins.count(ref) != 0)) continue;
+        if (twin) {
+            own->Flags() &= ~0x80u;
+            m_hiddenTwins.insert(ref);
+            LOGD("Busy Pedestrians local twin %d hidden (script %08X, model %d)", ref, scriptKey, (int)own->ModelIndex());
+        } else {
+            own->Flags() |= 0x80u;
+            m_hiddenTwins.erase(ref);
+        }
+    }
+
+    // Existing story-mission duplicate handling.
     bool mission = !Net().IsHost() && HostMissionRecent(0);
     for (auto& [ref, sideJob] : m_local) {
+        if (m_busyPedestriansLocal.count(ref)) continue;
         CPed* own = GetPed(ref);
         if (!own || sideJob) continue;
         bool twin = false;
         for (auto& [id, np] : m_byId)
-            twin = twin || (mission && np.owner == Net().HostId() && np.pedType >= 24 /* PED_TYPE_MISSION1.. */ && IsAlive(np) &&
+            twin = twin || (mission && np.owner == Net().HostId() && np.pedType >= 24 && IsAlive(np) &&
                             np.ped->ModelIndex() == own->ModelIndex() && (np.ped->GetPosition() - own->GetPosition()).Length() < 1.5f);
         if (twin == (m_hiddenTwins.count(ref) != 0)) continue;
         if (twin) {
-            own->Flags() &= ~0x80u;  // CEntity::m_bIsVisible
+            own->Flags() &= ~0x80u;
             m_hiddenTwins.insert(ref);
             LOGI("Ped %d (model %d) of this game hidden: a copy of the host's mission person stands on it", ref, (int)own->ModelIndex());
         } else {
@@ -1608,6 +1713,17 @@ bool Peds::OwnGirl(int model) const {
     return false;
 }
 
+void Peds::MarkBusyPedestrian(CPed* ped, uint32_t scriptKey, bool localDuplicate) {
+    if (!ped || !scriptKey) return;
+    int ref = GetPedRef(ped);
+    if (localDuplicate) {
+        MarkLocal(ped, false);
+        m_busyPedestriansLocal[ref] = scriptKey;
+    } else {
+        m_busyPedestriansOwned[ref] = scriptKey;
+    }
+}
+
 void Peds::MarkLocal(CPed* ped, bool sideJob, bool inCarToo) {
     m_local[GetPedRef(ped)] = sideJob;
     if (inCarToo) m_localInCar.insert(GetPedRef(ped));
@@ -1621,6 +1737,8 @@ void Peds::OnGameStarted() {
     m_giveAway.clear();
     m_local.clear();
     m_localInCar.clear();
+    m_busyPedestriansOwned.clear();
+    m_busyPedestriansLocal.clear();
     m_hiddenTwins.clear();
     m_wasReady = false;  // ask the partner for its peds again once the player is ready
 }

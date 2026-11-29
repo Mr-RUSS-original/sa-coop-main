@@ -39,6 +39,11 @@ struct VehicleState {
     float health = 1000;
     uint8_t flags = 0;   // F_*
 
+    // Gasoline Mod stores its tank state in CVehicle +0x8 (bit 1) and +0x9 (u32).
+    // Only the owner writes it; mirrors apply the owner's value.
+    bool fuelEnabled = false;
+    uint16_t fuel = 0;  // Gasoline Mod v3.1: 55..1000
+
     // F_SPRINT: a bicycle's rider pedals standing (CBmx +0x818 over 5: the BMX_sprint animation)
     // F_NO_COLLISION: its script switched its collision off (SET_CAR_COLLISION)
     enum : uint8_t { F_ENGINE = 1, F_LIGHTS = 2, F_SIREN = 4, F_HORN = 8, F_HANDBRAKE = 16, F_WRECKED = 32, F_SPRINT = 64, F_NO_COLLISION = 128 };
@@ -72,6 +77,8 @@ struct VehicleSpawn {
     bool script = false;  // a script's car in its owner's game (a mission car): never an ordinary car elsewhere
     bool owned = true;    // CVehicle::bHasBeenOwnedByPlayer: taking it is no theft
     int8_t extras[2] = {-1, -1};  // its components (CVehicle::m_anExtras: a Picador's surfboard, a convertible's roof)
+    bool fuelEnabled = false;
+    uint16_t fuel = 0;
 
     void Write(Writer& w) const;
     bool Read(Reader& r);

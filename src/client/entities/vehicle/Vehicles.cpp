@@ -31,6 +31,17 @@ struct Reg {
 } g_reg;
 
 constexpr uint8_t STATUS_PHYSICS = 3, STATUS_WRECKED = 5;
+constexpr uint8_t kGasolineFuelFlag = 0x02;  // Gasoline Mod: bit 1 at CVehicle +0x8
+void ApplyGasolineFuel(CVehicle* v, bool enabled, uint16_t fuel) {
+    if (!v) return;
+    uint8_t& flags = Field<uint8_t>(v, 0x8);
+    if (enabled) {
+        flags |= kGasolineFuelFlag;
+        Field<uint32_t>(v, 0x9) = std::min<uint16_t>(fuel, 1000);
+    } else {
+        flags &= (uint8_t)~kGasolineFuelFlag;
+    }
+}
 constexpr uint8_t VEHICLE_CREATED_RANDOM = 1, VEHICLE_CREATED_MISSION = 2, VEHICLE_CREATED_PARKED = 3;
 constexpr float kTrafficIn = 170.0f;   // owned vehicles closer than this to the partner are announced (> car spawn range)
 constexpr float kTrafficOut = 220.0f;  // and dropped from the network beyond this
@@ -234,6 +245,8 @@ VehicleSpawn Vehicles::SpawnOf(const NetVehicle& nv) const {
     sp.script = nv.createdByUs ? nv.script : v->CreatedBy() == VEHICLE_CREATED_MISSION;
     sp.owned = (Field<uint8_t>(v, 0x42A) & 2) != 0;  // CVehicle::bHasBeenOwnedByPlayer
     sp.extras[0] = Field<int8_t>(v, 0x438), sp.extras[1] = Field<int8_t>(v, 0x439);  // CVehicle::m_anExtras
+    sp.fuelEnabled = (Field<uint8_t>(v, 0x8) & kGasolineFuelFlag) != 0;
+    sp.fuel = sp.fuelEnabled ? (uint16_t)std::clamp<uint32_t>(Field<uint32_t>(v, 0x9), 0u, 1000u) : 0;
     return sp;
 }
 
@@ -342,6 +355,10 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
 
 void Vehicles::TakeOwnership(NetVehicle& nv) {
     if (nv.owner == Net().MyId()) return;
+    // The old owner's last replicated tank value wins the handover. From this point on
+    // this client is the only one allowed to advance/refill the tank.
+    if (nv.hasState && IsVehicleValid(nv.veh))
+        ApplyGasolineFuel(nv.veh, nv.state.fuelEnabled, nv.state.fuel);
     nv.owner = Net().MyId();
     nv.hasState = false;
     nv.lastChangeMs = NowMs();
@@ -463,7 +480,12 @@ void Vehicles::HandleCreate(uint8_t from, Reader& r) {
     if (NetVehicle* existing = Find(sp.netId)) {
         // announced again: its owner may have changed. Not a car of ours or another model: the id came twice (a game
         // that started over counts its ids from the start), and it handed our car to the other player.
-        if (IsMirror(*existing) && existing->model == sp.model) existing->owner = sp.owner;
+        if (IsMirror(*existing) && existing->model == sp.model) {
+            existing->owner = sp.owner;
+            if (IsVehicleValid(existing->veh)) ApplyGasolineFuel(existing->veh, sp.fuelEnabled, sp.fuel);
+            existing->state.fuelEnabled = sp.fuelEnabled;
+            existing->state.fuel = sp.fuel;
+        }
         return;
     }
     if (!IsVehicleModel(sp.model)) {
@@ -501,6 +523,7 @@ bool Vehicles::CreateMirror(const VehicleSpawn& sp) {
         nv.script = sp.script;
         nv.hasState = false;  // its new owner's clock is another one
         nv.handedUntil = 0, nv.handedTo = 0xFF;
+        ApplyGasolineFuel(nv.veh, sp.fuelEnabled, sp.fuel);
         m_byPtr[nv.veh] = sp.netId;
         m_byId[sp.netId] = nv;
         LOGI("Vehicle %04X (model %d) is the one player %d was handed (%04X here): ours stays", sp.netId, sp.model, sp.owner, was);
@@ -528,6 +551,7 @@ bool Vehicles::CreateMirror(const VehicleSpawn& sp) {
     nv.script = sp.script;
     if (adopted) Protect(nv);
     SetApart(nv, nv.script && OwnSchool());  // now: a frame of it inside our lesson's car is enough
+    ApplyGasolineFuel(v, sp.fuelEnabled, sp.fuel);
     m_byPtr[v] = sp.netId;
     LOGI("Vehicle %04X (model %d) %s for player %d", sp.netId, sp.model, adopted ? "adopted" : "created", sp.owner);
     return true;
@@ -817,8 +841,12 @@ void Vehicles::HandleSync(uint8_t from, Reader& r) {
 
 void Vehicles::ApplyDriverState(uint8_t from, uint16_t netId, const VehicleState& st) {
     NetVehicle* nv = Find(netId);
-    if (auto it = nv ? m_pending.end() : m_pending.find(netId); it != m_pending.end() && it->second.owner == from)
-        it->second.pos = st.pos, it->second.rot = st.rot;  // held back by FarFromUs: it comes where it is then
+    if (auto it = nv ? m_pending.end() : m_pending.find(netId); it != m_pending.end() && it->second.owner == from) {
+        it->second.pos = st.pos;
+        it->second.rot = st.rot;
+        it->second.fuelEnabled = st.fuelEnabled;
+        it->second.fuel = st.fuel;  // a pending car appears with its latest tank value, not its first announcement
+    }
     if (!nv || nv->owner != from) return;
     if (nv->hasState && (int32_t)(st.time - nv->lastTime) < 0) return;
     if ((st.flags ^ (nv->hasState ? nv->state.flags : 0)) & VehicleState::F_HORN)
@@ -862,6 +890,8 @@ void Vehicles::HandleOwner(uint8_t from, Reader& r) {
         LOGI("Vehicle %04X: player %d drives it as well, ours gives way", id, owner);
     }
     bool wasMine = nv->owner == Net().MyId();
+    if (owner == Net().MyId() && !wasMine && nv->hasState && IsVehicleValid(nv->veh))
+        ApplyGasolineFuel(nv->veh, nv->state.fuelEnabled, nv->state.fuel);
     nv->owner = owner;
     nv->hasState = false;
     if (owner == Net().MyId()) {
@@ -940,6 +970,9 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     CVehicle* v = nv.veh;
     const VehicleState& st = nv.state;
     CPlayerPed* me = FindPlayerPed(0);
+    // CLEO refuelling, canister use, consumption and empty-tank engine cut-off all
+    // write the same fields. The mirror never simulates fuel locally: it follows its owner.
+    ApplyGasolineFuel(v, st.fuelEnabled, st.fuel);
 
     if (nv.heldHere && !ScriptHolds(v)) {  // the script here let go of it (its mission ended): the owner may drop it
         nv.heldHere = false;

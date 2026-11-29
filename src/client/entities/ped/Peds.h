@@ -51,6 +51,7 @@ struct NetPed {
     game::CPed* ped = nullptr;  // mirror: nullptr until it could be spawned (model streaming, vehicle missing)
     int handle = -1;
     uint8_t owner = 0;
+    uint32_t busyScriptKey = 0;  // non-zero: spawned by Busy Pedestrians; used for duplicate arbitration
     uint16_t model = 0;
     uint8_t pedType = 4;
     std::string special;  // model name for special character slots 290-299
@@ -135,6 +136,9 @@ public:
     // a script that runs in each game for its own player made this ped (a shop's seller, the range's shooters, a
     // casino's dealers, an airport's guard): it stays this game's own (sideJob: a side job's, kept local only indoors)
     void MarkLocal(game::CPed* ped, bool sideJob, bool inCarToo = false);
+    // Busy Pedestrians runs on every client. The nearest player owns each event ped; other clients keep a hidden
+    // local twin until the owner's network copy arrives.
+    void MarkBusyPedestrian(game::CPed* ped, uint32_t scriptKey, bool localDuplicate);
     // a ped fired a gun (CWeapon::Fire): ours shows as firing (F_FIRING), a copy's shot counts in the stats line
     void ShotFired(game::CPed* ped);
     // a copy of the other game's ped sits on this seat of the car in its owner's game, or goes for it (seat -1: the
@@ -170,6 +174,8 @@ private:
     std::map<game::CPed*, uint8_t> m_giveAway;  // to hand over after the population code (ped -> player)
     std::map<int, bool> m_local;                // MarkLocal: script handle -> made by a side job
     std::set<int> m_localInCar;                 // of m_local: a girlfriend's, shown anywhere unless the other game has her (OwnGirl)
+    std::map<int, uint32_t> m_busyPedestriansOwned;  // our Busy Pedestrians peds, keyed by script handle
+    std::map<int, uint32_t> m_busyPedestriansLocal;  // local duplicates hidden when the owning copy arrives
     bool OwnGirl(int model) const;
     std::set<int> m_hiddenTwins;                // of m_local: hidden while a copy of the host's mission person stands there
     uint64_t m_lastScan = 0, m_lastStatsMs = 0;

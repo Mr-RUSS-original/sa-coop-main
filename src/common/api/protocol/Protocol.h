@@ -91,7 +91,7 @@ enum MsgId : uint8_t {
     G_VEH_STATUS = 84,        // reliable: damage, colours, mods, locks, siren
     G_VEH_HANDOVER = 85,      // reliable: u16 netId, u8 to: the owner gives its car away (its peds go before it)
     G_VEH_SCRIPT_FREE = 86,   // reliable: u16 netId: a script of this game let go of its car (a mirror here)
-    G_PED_CREATE = 90,
+    G_PED_CREATE = 90,      // u16 netId, u16 model, u8 type, str special, u32 Busy Pedestrians script key (0: ordinary ped), PedSyncState
     G_PED_REMOVE = 91,
     G_PED_SYNC = 92,          // unreliable
     G_PED_OWNER = 93,         // reliable: u16 netId, u8 to: the owner gives its ped away (the mirror becomes its own)

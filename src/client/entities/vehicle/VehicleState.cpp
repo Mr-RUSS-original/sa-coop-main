@@ -126,6 +126,10 @@ VehicleState VehicleState::Capture(game::CVehicle* v) {
     s.gas = v->GasPedal();
     s.brake = v->BrakePedal();
     s.health = v->Health();
+    // Gasoline Mod v3.1 reserves bit 1 of the byte at +0x8 as its "tank initialized" flag
+    // and stores the remaining fuel as a 32-bit integer at +0x9.
+    s.fuelEnabled = (game::Field<uint8_t>(v, 0x8) & 0x02u) != 0;
+    s.fuel = s.fuelEnabled ? (uint16_t)std::clamp<uint32_t>(game::Field<uint32_t>(v, 0x9), 0u, 1000u) : 0;
     // the horn: our player's held button (CPad::GetHorn), a driver of the game's own a honk (CVehicle::m_HornCounter)
     game::CPlayerPed* me = game::FindPlayerPed(0);
     bool horn = me && v->Driver() == me ? game::CallMethod<0x53FEE0, bool>(game::GetPad(0)) : game::Field<uint32_t>(v, 0x514) > 0;
@@ -177,6 +181,8 @@ void VehicleState::Write(Writer& w) const {
     w.Unit8(brake);
     w.U16((uint16_t)std::clamp(health, 0.0f, 65535.0f));
     w.U8(flags);
+    w.Bool(fuelEnabled);
+    w.U16(fuel);
     w.U8(extras);
     if (extras & X_MISC) w.U16(misc);
     if (extras & X_GEAR) w.I16(Writer::Quant(gear, 1.0f));
@@ -206,6 +212,8 @@ bool VehicleState::Read(Reader& r) {
     brake = r.Unit8();
     health = (float)r.U16();
     flags = r.U8();
+    fuelEnabled = r.Bool();
+    fuel = r.U16();
     extras = r.U8();
     if (extras & X_MISC) misc = r.U16();
     if (extras & X_GEAR) gear = r.I16() / 32767.0f;
@@ -239,6 +247,8 @@ void VehicleSpawn::Write(Writer& w) const {
     w.U8(owned);
     w.I8(extras[0]);
     w.I8(extras[1]);
+    w.Bool(fuelEnabled);
+    w.U16(fuel);
 }
 
 bool VehicleSpawn::Read(Reader& r) {
@@ -255,6 +265,8 @@ bool VehicleSpawn::Read(Reader& r) {
     owned = r.U8() != 0;
     extras[0] = r.I8();
     extras[1] = r.I8();
+    fuelEnabled = r.Bool();
+    fuel = r.U16();
     return r.Ok();
 }
 
